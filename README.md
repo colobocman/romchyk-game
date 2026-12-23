@@ -17,7 +17,9 @@ drones, and his two huskies. No install, no build, no dependencies — a single
   (night city) → plane (above the clouds, hot-air balloons) → rocket (night
   space with moon and planets).
 - Every 10 stars: confetti celebration with the whole family (Tato, Mama,
-  Darynka, and both dogs), then the next vehicle.
+  Darynka, and both dogs), then a gift box with the next vehicle: tap to open
+  it, tap again to drive it into the next level. The level is saved, so the
+  game reopens on the vehicle he has earned.
 - There is no way to lose. Puddles just splash and slow you down for a
   moment, and every vehicle has its own funny obstacle: traffic cones that
   bounce away, a hay bale that bursts into straw, a cow that leaps over the
@@ -44,8 +46,8 @@ drones, and his two huskies. No install, no build, no dependencies — a single
 
 ## Features
 
-- Ukrainian voiceover via the browser's speech synthesis (uses the "Lesya"
-  uk-UA voice on Apple devices, with on-screen text bubbles as fallback).
+- Ukrainian voiceover from pre-recorded clips in `audio/`; no browser speech
+  synthesis, not even as a fallback (a missing clip just shows its text).
 - Procedural chiptune music and sound effects via WebAudio (no audio files).
 - All graphics drawn in code on a canvas: parallax hills, smiling sun,
   rainbow, confetti, dust and sparkle particles.
