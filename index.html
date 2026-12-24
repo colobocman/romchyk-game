@@ -168,6 +168,7 @@
   </div>
 </div>
 
+<script src="stats.js" data-game="romchyk-game"></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -1058,6 +1059,7 @@ const Learn = {
     return out;
   },
   record(kind, id, ok) {
+    if (window.Stats) Stats.answer(kind === 'digit' ? 'number' : kind, id, ok);
     const st = this.stat(kind, id);
     if (!st.first) st.first = Date.now();
     st.tries++;
@@ -1464,6 +1466,7 @@ function collect(it) {
 
 function startCelebration() {
   game.state = 'celebrate';
+  if (window.Stats) Stats.level(STAGES[game.stage].name);
   finishLevel();
   /* intro + count ten stars aloud + warm praise, with fireworks all along */
   game.celebT = 10.5;
