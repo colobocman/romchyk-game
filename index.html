@@ -997,13 +997,15 @@ const HUNT_COLORS = [
   { name: 'фіолетова',  acc: 'фіолетову',  masc: 'фіолетовий', hex: '#9d4edd' },
 ];
 
-/* Letters for the letter hunt: visually distinct, spoken by their names */
+/* Letters for the letter hunt, spoken by their names: the 16 most used
+ * Ukrainian letters (simple shapes first), then Б */
 const LETTERS = [
   { ch: 'А', say: 'а' }, { ch: 'О', say: 'о' }, { ch: 'М', say: 'ем' },
   { ch: 'Т', say: 'те' }, { ch: 'С', say: 'ес' }, { ch: 'І', say: 'і' },
-  { ch: 'К', say: 'ка' }, { ch: 'В', say: 'ве' }, { ch: 'Б', say: 'бе' },
-  { ch: 'Д', say: 'де' }, { ch: 'Н', say: 'ен' }, { ch: 'Л', say: 'ел' },
-  { ch: 'Е', say: 'е' }, { ch: 'У', say: 'у' },
+  { ch: 'К', say: 'ка' }, { ch: 'В', say: 'ве' }, { ch: 'Н', say: 'ен' },
+  { ch: 'И', say: 'и' }, { ch: 'Р', say: 'ер' }, { ch: 'Л', say: 'ел' },
+  { ch: 'Е', say: 'е' }, { ch: 'У', say: 'у' }, { ch: 'Д', say: 'де' },
+  { ch: 'П', say: 'пе' }, { ch: 'Б', say: 'бе' },
 ];
 
 /* ---------------- Adaptive learning tracker ----------------
@@ -1073,11 +1075,9 @@ const Learn = {
 
 function huntPool() {
   /* colours are always on; numbers and letters obey the title switches */
-  const pool = [];
-  if (settings.numbers) pool.push('number');
-  pool.push('color');
-  if (settings.letters) pool.push('letter');
-  return pool;
+  if (!settings.letters) return settings.numbers ? ['number', 'color'] : ['color'];
+  /* every second hunt is a letter, starting with the very first one */
+  return settings.numbers ? ['letter', 'number', 'letter', 'color'] : ['letter', 'color'];
 }
 
 function startHunt() {
@@ -3270,9 +3270,9 @@ function drawBalloons() {
     /* digit/letter disc — colour hunts keep the balloon plain */
     if (hunt.mode !== 'color') {
       ctx.fillStyle = 'rgba(255,255,255,.92)';
-      ctx.beginPath(); ctx.arc(b.x, bobY, 21, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(b.x, bobY, hunt.mode === 'letter' ? 28 : 21, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#2b2d42';
-      ctx.font = '900 30px system-ui';
+      ctx.font = hunt.mode === 'letter' ? '900 42px system-ui' : '900 30px system-ui';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(hunt.mode === 'letter' ? LETTERS[b.letterIdx].ch : String(b.digit), b.x, bobY + 1);
     }

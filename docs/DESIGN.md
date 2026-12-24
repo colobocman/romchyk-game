@@ -79,6 +79,13 @@ Romchyk recognizes digits well, so numbers are woven into the core loop:
 - The progress panel gained a learning-speed glance: «За останній
   тиждень вивчено: …» built from stored mastery timestamps.
 
+## Popular letters (v14)
+
+- The letter curriculum covers the 16 most used Ukrainian letters plus Б:
+  И, Р, П were missing. 102 new clips from `tools/generate_voice.py`
+  (`uv run --with edge-tts python tools/generate_voice.py`), 817 total.
+- Every second hunt is a letter, starting with the very first one.
+
 ## Adaptive learning (v11)
 
 - A learning tracker in localStorage records every digit, letter, and
