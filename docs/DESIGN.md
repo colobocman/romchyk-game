@@ -97,9 +97,20 @@ Romchyk recognizes digits well, so numbers are woven into the core loop:
   so the chain of earned vehicles goes on unchanged.
 - iPhone sound: `audioSession.type = 'playback'`, and every touch wakes a
   suspended or interrupted AudioContext (unless muted).
-- `sw.js`: versioned `rp-vN` cache for the page, permanent `rp-audio` for
+- `sw.js`: versioned `rp-vN` cache for the page, permanent `rp-leda` for
   clips as they are played. A new version reloads only the title screen.
 - Damaged localStorage of any kind falls back to defaults.
+
+## New voice (v15)
+
+- All 817 Edge TTS clips are gone. The voice is Gemini TTS (Leda), the same
+  as in «Гонщик»: 272 phrases in `voice/`, listed in `voice-list.js`, built
+  by `tools/build_voice.py`; texts and recordings live in
+  `../romchyk-racing/tools/voice` (`extra.py`, `extra.json`).
+- `spoken(text)` turns a line into recordings: letters, digits and colours
+  are put together from pieces.
+- Names of the child and the family are shown on screen but never recorded:
+  the voice says «бабуся», «сестричка», «песик».
 
 ## Popular letters (v14)
 
@@ -191,7 +202,7 @@ Romchyk recognizes digits well, so numbers are woven into the core loop:
   `tools/generate_voice.py` — dramatically more human than the browser
   synthesizer. Emotion prosody (rate/pitch per category) is baked into
   each clip.
-- Clips live in `audio/v_<djb2>.mp3`; the game hashes the phrase text
+- (until v15) Clips lived in `audio/v_<djb2>.mp3`; the game hashed the phrase text
   (stress marks stripped) with the same djb2 at runtime, fetches lazily,
   decodes through WebAudio, and caches. Music ducks while the voice talks.
 - Core clips (numbers, countdown) preload right after the PLAY tap.
