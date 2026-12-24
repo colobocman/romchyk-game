@@ -4090,12 +4090,18 @@ window.addEventListener('pageshow', wakeAudio);
 /* ---- offline play: a new version applies at once only on the title screen ---- */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const had = !!navigator.serviceWorker.controller;
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!had || reloading || game.state !== 'title' || !progressEl.hidden || (window.Stats && Stats.isOpen())) return;
-    reloading = true;
+  let waiting = false;
+  function refresh() {
+    if (!waiting || game.state !== 'title' || !progressEl.hidden || (window.Stats && Stats.isOpen())) return;
+    waiting = false;
     location.reload();
+  }
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;
+    waiting = true;
+    refresh();
   });
+  if (window.Stats) Stats.onClose = refresh;
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { /* plays online */ });
   });
