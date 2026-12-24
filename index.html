@@ -646,6 +646,20 @@ function djb2(text) {
   return h.toString(16).padStart(8, '0');
 }
 
+/* The clips carry up to a second of silence around the words. */
+function speechOf(buf) {
+  const d = buf.getChannelData(0), n = d.length, win = Math.round(buf.sampleRate / 100);
+  let peak = 0;
+  for (let i = 0; i < n; i += 3) peak = Math.max(peak, Math.abs(d[i]));
+  const loud = (i) => { for (let k = i; k < Math.min(n, i + win); k += 3) if (Math.abs(d[k]) > peak * 0.02) return true; return false; };
+  let a = 0, b = n - win;
+  while (a < n && !loud(a)) a += win;
+  while (b > a && !loud(b)) b -= win;
+  if (a >= n) return [0, buf.duration];
+  const from = Math.max(0, a / buf.sampleRate - 0.04);
+  return [from, Math.min(buf.duration, (b + win) / buf.sampleRate + 0.12) - from];
+}
+
 const Voice = {
   buffers: new Map(),
   q: [], playing: false, src: null, gen: 0,
@@ -668,6 +682,8 @@ const Voice = {
     this.duck(false);
     this.playing = false;
   },
+  /* scenes wait for the last words, always with a time limit of their own */
+  busy() { return this.playing || this.q.length > 0; },
   duck(on) {
     if (!musicGain) return;
     musicGain.gain.setTargetAtTime(on ? 0.16 : 0.42, actx.currentTime, 0.08);
@@ -681,6 +697,7 @@ const Voice = {
       clearTimeout(tm);
       if (!res.ok) { this.buffers.set(key, null); return null; } // truly missing
       const buf = await actx.decodeAudioData(await res.arrayBuffer());
+      buf.speech = speechOf(buf);
       this.buffers.set(key, buf);
       /* cap decoded-audio memory; evicted clips simply re-fetch later */
       if (this.buffers.size > 90) this.buffers.delete(this.buffers.keys().next().value);
@@ -704,7 +721,7 @@ const Voice = {
       this.duck(true);
       src.onended = () => { this.src = null; this.playing = false; if (!this.q.length) this.duck(false); this.pump(); };
       this.src = src;
-      src.start();
+      src.start(0, buf.speech[0], buf.speech[1]);
     } else {
       this.playing = false;
       if (!this.q.length) this.duck(false);
@@ -796,6 +813,7 @@ const game = {
   huntCount: 0,            // hunts started this stage (max 2)
   huntCycle: 0,            // rotates hunt types across the whole session
   huntRestT: 0,            // breather between hunts so prompts never stack
+  holdT: 0,                // how long 1-2-3 may still wait for the story
   countT: 0, countIdx: -2, // ready-set-go countdown
   turboT: 0,               // lightning-bolt turbo boost
   celebFwT: 0,             // fireworks timer during celebration
@@ -857,6 +875,7 @@ function press() {
   if (game.state === 'gift') { tapGift(); return; }
   if (game.state === 'celebrate') { firework(); return; }
   if (game.state !== 'play' || trip) return;
+  if (game.countT > 0 && game.countT <= 3.7 && game.countIdx < 0) { game.holdT = 0; Voice.stop(); }
   if (STAGES[game.stage].fly) {
     player.vy = -520;
     player.tilt = -0.22;
@@ -1375,16 +1394,18 @@ function updateHunt(dt) {
     if (hunt.revealT <= 0) { hunt = null; game.huntRestT = 6; }
     return;
   }
+  if (hunt.mode === 'seq' && hunt.doneT > 0) {
+    /* showing the completed row until it is read aloud, then the celebration */
+    hunt.held = (hunt.held || 0) + dt;
+    hunt.doneT -= dt;
+    if (hunt.doneT <= 0 && Voice.busy() && hunt.held < 12) hunt.doneT = 0.01;
+    if (hunt.doneT <= 0) { hunt = null; startCelebration(); }
+    return;
+  }
   hunt.promptT -= dt;
   if (hunt.promptT <= 0) {
     hunt.promptT = 9;
     huntSay();
-  }
-  if (hunt.mode === 'seq' && hunt.doneT > 0) {
-    /* showing the completed row, then the celebration */
-    hunt.doneT -= dt;
-    if (hunt.doneT <= 0) { hunt = null; startCelebration(); }
-    return;
   }
   if (hunt.t > (hunt.mode === 'seq' ? 26 : 32) && !(trip && trip.b)) {
     if (hunt.mode === 'seq') {
@@ -1722,9 +1743,11 @@ function startStage(countT) {
   game.bannerText = 'Рівень ' + (level + 1) + ': ' + cfg.name;
   game.comboCount = 0; game.trailT = 0; game.turboT = 0;
   game.stageT = 0; game.huntCount = 0;
-  game.countT = countT; game.countIdx = -2;
+  game.countT = countT; game.countIdx = -2; game.holdT = 5;
   game.story = pick(STORIES[cfg.key]);
   game.storySaid = false;
+  /* fetch the story while the vehicle introduces itself */
+  if (actx && !muted && game.story) Voice.load(djb2(game.story.i.replace(/\{n\}/g, '').replace(/\u0301/g, '')));
   game.mathGate = false;
   game.gateX = Math.min(240, worldW * 0.3) + 340;
   items.length = 0; puddles.length = 0; trail.length = 0; floats.length = 0;
@@ -1747,16 +1770,17 @@ function update(dt) {
     /* count the ten stars aloud, one by one */
     if (game.celebCount < GOAL) {
       game.celebStepT -= dt;
-      if (game.celebStepT <= 0) {
+      /* the next star lights up when the previous number has been said */
+      if (game.celebStepT <= 0 && (!Voice.busy() || game.celebStepT < -1.2)) {
         game.celebCount++;
-        game.celebStepT = 0.55;
+        game.celebStepT = 0.45;
         SFX.collect();
         Voice.say(UA.numbers[game.celebCount - 1] + '!', { queue: true });
         const f = Math.min(1, worldW / 660);
         const x0 = worldW / 2 - 4.5 * 52 * f;
         floats.push({ x: x0 + (game.celebCount - 1) * 52 * f, y: celebRowY() - 38, text: String(game.celebCount), age: 0.9, maxAge: 0.9 });
       }
-    } else if (!game.celebPraised) {
+    } else if (!game.celebPraised && (!Voice.busy() || (game.celebStepT -= dt) < -1.2)) {
       game.celebPraised = true;
       /* close this mission's story, sometimes with extra family praise */
       Voice.say(UA.countDone, { queue: true, emotion: 'excited' });
@@ -1772,7 +1796,8 @@ function update(dt) {
     }
     updateParticles(dt);
     updateFloats(dt);
-    if (game.celebT <= 0) startGift();
+    /* the gift waits for the last words, but not for long */
+    if (game.celebT <= 0 && ((game.celebPraised && !Voice.busy()) || game.celebT < -12)) startGift();
     return;
   }
   if (game.state === 'gift') { updateGift(dt); return; }
@@ -1783,6 +1808,8 @@ function update(dt) {
   /* ready-set-go countdown: world frozen, vehicle can hop in place */
   if (game.countT > 0) {
     game.countT -= dt;
+    /* let the story finish before 1-2-3; a tap moves on */
+    if (game.countT < 3.62 && game.countIdx < 0 && Voice.busy() && game.holdT > 0) { game.holdT -= dt; game.countT = 3.62; }
     /* tell this mission's little story right after the vehicle name */
     if (!game.storySaid && game.countT < 6.2 && game.story) {
       game.storySaid = true;
@@ -1955,7 +1982,12 @@ function update(dt) {
     const dx = px - it.x, dy = py - it.y;
     const dist = Math.hypot(dx, dy);
     if (dist < 115) { it.x += dx * 7 * dt; it.y += dy * 7 * dt; }
-    if (dist < 62) { collect(it); items.splice(i, 1); continue; }
+    if (dist < 62) {
+      items.splice(i, 1);
+      collect(it);
+      if (!items.length) break;                        // the tenth star clears the road for the number cards
+      continue;
+    }
     if (it.x < -60) items.splice(i, 1);
   }
 
@@ -3703,9 +3735,11 @@ function drawParticles() {
 
 function drawHUD() {
   /* numbered star progress — digits help number recognition */
-  const n = GOAL, sz = 17, gap = 40;
+  const n = GOAL, sz = 17;
+  const edge = worldW - 72 / scale - sz;               // clear of the sound button
+  const gap = Math.min(40, (edge - sz - 4) / (n - 1));
   const total = (n - 1) * gap;
-  const x0 = worldW / 2 - total / 2;
+  const x0 = Math.min(worldW / 2 - total / 2, edge - total);
   const y = 42;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (let i = 0; i < n; i++) {
@@ -3919,6 +3953,7 @@ function drawDog() {
 /* ---------------- Main loop ---------------- */
 let lastT = performance.now();
 function frame(now) {
+  requestAnimationFrame(frame);                        // first: one bad frame must not stop the game
   const dt = Math.min((now - lastT) / 1000, 0.05);
   lastT = now;
   if (game.state !== 'title') update(dt);
@@ -3949,7 +3984,6 @@ function frame(now) {
     drawBanner();
     drawCountdown();
   }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
@@ -4058,7 +4092,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const had = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!had || reloading || game.state !== 'title' || !progressEl.hidden) return;
+    if (!had || reloading || game.state !== 'title' || !progressEl.hidden || (window.Stats && Stats.isOpen())) return;
     reloading = true;
     location.reload();
   });
