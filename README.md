@@ -17,9 +17,10 @@ drones, and his two huskies. No install, no build, no dependencies — a single
   (night city) → plane (above the clouds, hot-air balloons) → rocket (night
   space with moon and planets).
 - Every 10 stars: confetti celebration with the whole family (Tato, Mama,
-  Darynka, and both dogs), then a gift box with the next vehicle: tap to open
-  it, tap again to drive it into the next level. The level is saved, so the
-  game reopens on the vehicle he has earned.
+  Darynka, and both dogs), every tap launches a firework, then a gift box
+  with the next vehicle: tap to open it, then tap one of three vehicles (the
+  earned one glows in the middle) to drive it into the next level. The level
+  and the choice are saved, so the game reopens on the same vehicle.
 - There is no way to lose. Puddles just splash and slow you down for a
   moment, and every vehicle has its own funny obstacle: traffic cones that
   bounce away, a hay bale that bursts into straw, a cow that leaps over the
@@ -32,9 +33,10 @@ drones, and his two huskies. No install, no build, no dependencies — a single
 
 - The game counts every collected toy out loud in Ukrainian (1 to 10), a big
   digit pops on screen, and the progress stars are numbered 1–10.
-- Once per stage, a "find the number" mini-game starts: the voice asks for a
-  digit and three numbered balloons float by. The right one earns a star and
-  praise; a wrong one gently names itself and asks again.
+- Twice per stage the voice asks for a letter, a digit or a colour, and three
+  big balloons fly in and stop. Tap one and the vehicle goes to it by itself.
+  The right one earns a star and praise; a wrong one gently names itself and
+  asks again. Taps anywhere else never count as an answer.
 
 ### Tap toys
 
@@ -53,6 +55,8 @@ drones, and his two huskies. No install, no build, no dependencies — a single
   rainbow, confetti, dust and sparkle particles.
 - Responsive: works in landscape and portrait, mouse, touch, and keyboard.
 - Mute button in the top-right corner.
+- Works offline and can be added to the home screen (`sw.js`,
+  `manifest.json`). Voice clips are kept once they have been played.
 
 ## Development
 
@@ -61,6 +65,10 @@ Everything lives in `index.html`. Serve it with any static server:
 ```sh
 python3 -m http.server 8000
 ```
+
+**Every release must bump `CACHE` in `sw.js`** (`rp-v1` → `rp-v2`…), otherwise
+players keep the cached old version. All the games share one origin, so `sw.js`
+may only delete caches that start with `rp-`.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the game design notes.
 

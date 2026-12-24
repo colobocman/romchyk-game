@@ -79,6 +79,28 @@ Romchyk recognizes digits well, so numbers are woven into the core loop:
 - The progress panel gained a learning-speed glance: «За останній
   тиждень вивчено: …» built from stored mastery timestamps.
 
+## Tap a balloon, live finish, offline (v15)
+
+- Hunt balloons fly in and stop (radius 60 instead of 34). `huntLayout()`
+  seats them from the current screen: a row on wide screens, a two-column
+  zigzag on tall ones, clear of the vehicle, cards, banner and bubble.
+- A tap on a balloon sends the vehicle there and back (`rideTo`,
+  `updateTrip`, `answerHunt`). Only that balloon can be hit; any other tap is
+  a plain hop or honk, so the learning stats no longer count random bumps.
+- Hints: after 6 s without a balloon tap a finger visits all balloons in turn,
+  after 17 s the right one glows, after 32 s (26 s for the number track) the
+  old reveal ends the hunt. Space alone therefore always gets through too.
+- Every tap during the celebration is a firework at the finger.
+- After the gift opens, three vehicles stand side by side: the earned one
+  (level % 14) in the middle, two random others. The choice lives in
+  localStorage `romchyk-ride` as `level:key` and counts only for that level,
+  so the chain of earned vehicles goes on unchanged.
+- iPhone sound: `audioSession.type = 'playback'`, and every touch wakes a
+  suspended or interrupted AudioContext (unless muted).
+- `sw.js`: versioned `rp-vN` cache for the page, permanent `rp-audio` for
+  clips as they are played. A new version reloads only the title screen.
+- Damaged localStorage of any kind falls back to defaults.
+
 ## Popular letters (v14)
 
 - The letter curriculum covers the 16 most used Ukrainian letters plus Б:
@@ -283,7 +305,7 @@ Special collectibles and rewards (v2):
 
 ## Explicitly out of scope
 
-- Score persistence, levels, difficulty — pointless at this age.
-- External assets (images, fonts, audio files) — keeps it a single file.
+- Scores and rankings — pointless at this age.
+- External assets for graphics (images, fonts) — everything is drawn in code.
 - Copyrighted characters: the car is "inspired by" cartoon race cars (eyes,
   smile, number 3 for his age) but is original art.

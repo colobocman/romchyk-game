@@ -7,6 +7,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#7ec9f5">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏎️</text></svg>">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Перегони">
 <title>Ромчик: Великі Перегони</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -33,13 +36,13 @@
     position: fixed; left: 50%; bottom: 3%;
     transform: translateX(-50%) scale(0);
     background: #fff; color: #2b2d42;
-    font-size: clamp(20px, 4.5vw, 34px); font-weight: 800;
+    font-size: clamp(20px, min(4.5vw, 6.4vh), 34px); font-weight: 800;
     padding: 12px 26px; border-radius: 30px;
     border: 4px solid #ffb703;
     box-shadow: 0 6px 0 rgba(0,0,0,.15);
     transition: transform .25s cubic-bezier(.34,1.56,.64,1);
     z-index: 15; pointer-events: none;
-    white-space: normal; max-width: 88vw; text-align: center;
+    white-space: normal; width: max-content; max-width: 88vw; text-align: center;
   }
   #bubble.show { transform: translateX(-50%) scale(1); }
 
@@ -235,6 +238,7 @@ const UA = {
   colorDone: (m) => 'Ура! Ти вивчив ' + m + ' колір!',
   countIntro: 'Порахуймо зірочки!',
   countDone: 'Десять зірочок!',
+  rideNext: 'Чим поїдемо далі?',   // on screen only, there is no clip for it
   celebrate: 'Молодець, Ромчику!',
   celebrateSay: [
     'Молодець, {n}! Зібрав усі десять зірочок!',
@@ -417,6 +421,8 @@ let muted = false;
 
 function initAudio() {
   if (actx) return;
+  /* iPhone: without this WebAudio is silent while the ringer switch is off */
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
   actx = new (window.AudioContext || window.webkitAudioContext)();
   masterGain = actx.createGain(); masterGain.gain.value = 0.9; masterGain.connect(actx.destination);
   musicGain = actx.createGain(); musicGain.gain.value = 0.42; musicGain.connect(masterGain);
@@ -427,6 +433,16 @@ function initAudio() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   Music.start();
 }
+
+/* A call or a locked screen leaves the context suspended or (on iPhone)
+ * 'interrupted', and often only a touch may bring it back. */
+function wakeAudio() {
+  if (!actx || muted || document.hidden || actx.state === 'running' || actx.state === 'closed') return;
+  const p = actx.resume();
+  if (p && p.catch) p.catch(() => { /* the next touch tries again */ });
+}
+/* capture phase, so buttons that stop propagation wake it too */
+for (const ev of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(ev, wakeAudio, true);
 
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -734,18 +750,36 @@ const GOAL = 10;
 /* How many races are finished. The vehicle follows from it, so the game
  * reopens on the vehicle he has earned, not on the red car again. */
 let level = (() => {
-  try { return Math.max(0, parseInt(localStorage.getItem('romchyk-level'), 10) || 0); }
-  catch (e) { return 0; }
+  try {
+    const n = parseInt(localStorage.getItem('romchyk-level'), 10);
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+  } catch (e) { return 0; }
 })();
 function finishLevel() {
   level++;
   try { localStorage.setItem('romchyk-level', String(level)); } catch (e) { /* private mode */ }
 }
 
+/* The vehicle picked after the gift, stored as "level:key". It counts only
+ * for that very level: the next one is earned as usual, and anything
+ * unreadable falls back to the earned vehicle. */
+function rideForLevel() {
+  try {
+    const [lv, key] = (localStorage.getItem('romchyk-ride') || '').split(':');
+    const i = STAGES.findIndex((s) => s.key === key);
+    if (lv === String(level) && i >= 0) return i;
+  } catch (e) { /* private mode */ }
+  return level % STAGES.length;
+}
+function saveRide(stage) {
+  try { localStorage.setItem('romchyk-ride', level + ':' + STAGES[stage].key); } catch (e) { /* private mode */ }
+}
+
 const game = {
   state: 'title',          // title | play | celebrate | gift
-  stage: level % STAGES.length,
+  stage: rideForLevel(),
   giftT: 0, giftOpenT: -1, giftGoT: -1, // seconds in the gift scene / since opening / since leaving
+  giftRides: [], giftPick: 0,           // stages offered after the gift (earned one in the middle) / the chosen slot
   collected: 0,
   time: 0,
   stageT: 0,               // seconds inside the current stage
@@ -789,7 +823,8 @@ const trail = [];      // rainbow trail dots {x, y, age, hue}
 const floats = [];     // floating count numbers {x, y, text, age, maxAge}
 let dog = null;        // {breed: 0 Sheila | 1 Rey, t}
 let flyby = null;      // decorative drone in ground stages {x, y, dropped}
-let hunt = null;       // number hunt {target, t, promptT, balloons: [{x,y,digit,color,pop}]}
+let hunt = null;       // {mode, target, t, idle, promptT, r, balloons: [{x, y, digit|letterIdx|colorIdx, color, pop, grow}]}
+let trip = null;       // vehicle on its way to a tapped balloon: {b, t, dur, x, y}; b is null on the way home
 const obstacles = [];  // {type, x, y, vy, rot, hit, flash}
 
 /* funny no-fail obstacles per vehicle */
@@ -820,7 +855,8 @@ let itemTimer = 1.2, puddleTimer = 8, flybyTimer = 12, meteorTimer = 5, obstacle
 /* ---------------- Input ---------------- */
 function press() {
   if (game.state === 'gift') { tapGift(); return; }
-  if (game.state !== 'play') return;
+  if (game.state === 'celebrate') { firework(); return; }
+  if (game.state !== 'play' || trip) return;
   if (STAGES[game.stage].fly) {
     player.vy = -520;
     player.tilt = -0.22;
@@ -862,7 +898,7 @@ function petDog() {
   SFX.bark();
   for (let i = 0; i < 6; i++) {
     particles.push({
-      x: player.x - 130 + Math.random() * 60 - 30, y: groundY - 70 - Math.random() * 30,
+      x: homeX() - 130 + Math.random() * 60 - 30, y: groundY - 70 - Math.random() * 30,
       vx: Math.random() * 40 - 20, vy: -60 - Math.random() * 40,
       life: 0.9, maxLife: 0.9, color: '#ff5d8f', r: 6 + Math.random() * 4, type: 'heart',
     });
@@ -894,13 +930,17 @@ function tapSheep(k) {
 }
 
 window.addEventListener('pointerdown', (e) => {
-  if (game.state === 'gift') { e.preventDefault(); tapGift(); return; }
-  if (game.state !== 'play') return;
+  if (game.state === 'title') return;
   e.preventDefault();
   const wx = e.clientX / scale, wy = e.clientY / scale;
+  if (game.state === 'gift') { tapGift(wx, wy); return; }
+  if (game.state === 'celebrate') { firework(wx, wy); return; }
+  /* a tapped balloon is an answer, any other tap is just play */
+  const target = balloonAt(wx, wy);
+  if (target) { rideTo(target); return; }
   const cfg = STAGES[game.stage];
   const py = cfg.fly ? player.y : groundY - 50 + player.y;
-  if (dog && Math.hypot(wx - (player.x - 130), wy - (groundY - 50)) < 85) petDog();
+  if (dog && Math.hypot(wx - (homeX() - 130), wy - (groundY - 50)) < 85) petDog();
   else if (Math.hypot(wx - player.x, wy - py) < (cfg.key === 'train' ? 160 : 100)) honk();
   else {
     const sx = worldW * 0.81, sy = cfg.key === 'moto' ? 200 : 120;
@@ -1021,16 +1061,20 @@ const CURRICULUM = {
 };
 const Learn = {
   data: (() => {
-    try { return JSON.parse(localStorage.getItem('romchyk-learn') || '{}'); }
-    catch (e) { return {}; }
+    try {
+      const d = JSON.parse(localStorage.getItem('romchyk-learn') || '{}');
+      return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+    } catch (e) { return {}; }
   })(),
   save() {
     try { localStorage.setItem('romchyk-learn', JSON.stringify(this.data)); }
     catch (e) { /* private mode */ }
   },
   stat(kind, id) {
-    const m = this.data[kind] || (this.data[kind] = {});
-    return m[id] || (m[id] = { tries: 0, ok: 0, streak: 0, mast: false, first: 0, done: 0 });
+    /* damaged storage must never stop the game */
+    if (!this.data[kind] || typeof this.data[kind] !== 'object') this.data[kind] = {};
+    const m = this.data[kind];
+    return m[id] && typeof m[id] === 'object' ? m[id] : (m[id] = { tries: 0, ok: 0, streak: 0, mast: false, first: 0, done: 0 });
   },
   active(kind) {
     return CURRICULUM[kind].filter((id) => !this.stat(kind, id).mast).slice(0, 3);
@@ -1059,7 +1103,8 @@ const Learn = {
     return out;
   },
   record(kind, id, ok) {
-    if (window.Stats) Stats.answer(kind === 'digit' ? 'number' : kind, id, ok);
+    try { if (window.Stats) Stats.answer(kind === 'digit' ? 'number' : kind, id, ok); }
+    catch (e) { /* damaged journal: the game goes on without it */ }
     const st = this.stat(kind, id);
     if (!st.first) st.first = Date.now();
     st.tries++;
@@ -1082,26 +1127,121 @@ function huntPool() {
   return settings.numbers ? ['letter', 'number', 'letter', 'color'] : ['letter', 'color'];
 }
 
+/* Where the balloons stop: beside the vehicle, below the banner and the
+ * number cards, above anything that drives and the speech bubble. Worked
+ * out from the current screen, so turning the phone re-seats them. */
+function huntLayout() {
+  const fly = STAGES[game.stage].fly;
+  const right = worldW - (worldW > 900 ? 60 : 14);     // keep off a phone notch
+  let left = homeX() + 108;
+  const top = (hunt.mode === 'seq' ? seqCards().bottom + 12 : 124) + 62;
+  const bottom = Math.max(top, groundY - 114 - 60);
+  let r = 60;
+  if (right - left < 6 * r + 16) {
+    if (bottom - top >= 136) {
+      /* tall screen: a zigzag of two columns */
+      left = Math.min(left, right - 4 * r - 24);
+      const step = Math.min(140, (bottom - top) / 2);
+      return { r, at: [0, 1, 2].map((i) => ({ x: i === 1 ? right - r : left + r, y: bottom - i * step })) };
+    }
+    /* wheels stay on the road, so balloons may hang over the vehicle */
+    if (!fly) left = Math.max(14, right - 6 * r - 16);
+    r = Math.min(r, (right - left - 16) / 6);
+  }
+  const step = (right - left - 2 * r) / 2;
+  return { r, at: [0, 1, 2].map((i) => ({ x: left + r + i * step, y: i === 1 ? Math.max(top, bottom - 80) : bottom })) };
+}
+function placeBalloons(dt) {
+  const lay = huntLayout();
+  hunt.r = lay.r;
+  hunt.balloons.forEach((b, i) => {
+    b.y = lay.at[i].y;
+    b.x += (lay.at[i].x - b.x) * Math.min(1, dt * 3.2);
+    b.grow = Math.min(1, b.grow + dt * 3);
+  });
+}
+const isRight = (b) => (hunt.mode === 'color' ? b.colorIdx : hunt.mode === 'letter' ? b.letterIdx : b.digit) === hunt.target;
+/* a hunt still waiting for an answer */
+const huntOpen = () => !!hunt && !hunt.revealT && !(hunt.doneT > 0);
+
+/* The balloon under the finger, with a generous margin around it. */
+function balloonAt(x, y) {
+  if (!huntOpen()) return null;
+  let best = null, bd = Math.max(hunt.r + 14, 48 / scale);
+  for (const b of hunt.balloons) {
+    const d = Math.hypot(x - b.x, y - b.y);
+    if (b.pop <= 0 && b.x < worldW && d < bd) { best = b; bd = d; }
+  }
+  return best;
+}
+
+const homeX = () => ['train', 'truck'].includes(STAGES[game.stage].key) ? Math.min(320, worldW * 0.45) : Math.min(240, worldW * 0.3);
+
+/* The vehicle goes to the tapped balloon by itself and comes back. Only
+ * that balloon can be hit, whatever else lies on the way. */
+function rideTo(b) {
+  hunt.idle = 0;
+  if (trip && trip.b) return;                          // already on the way to one
+  const fly = STAGES[game.stage].fly;
+  const y = fly ? player.y : groundY - 46 + player.y;
+  hunt.helped = hunt.t > HINT.right;                   // the glow gave it away: not a learned answer
+  trip = { b, t: 0, dur: 0.38 + Math.hypot(b.x - player.x, b.y - y) / 1900, x: player.x, y: player.y };
+  player.onGround = false; player.vy = 0;
+  if (fly) SFX.whoosh();
+  else { SFX.jump(); player.squash = 0.72; spawnPuff(player.x - 30, groundY - 6, '#d9c79e', 8); }
+}
+function rideHome() {
+  trip = { b: null, t: 0, dur: 0.6, x: player.x, y: player.y };
+  player.vy = -160;
+}
+function updateTrip(dt, fly) {
+  trip.t += dt;
+  const k = Math.min(1, trip.t / trip.dur);
+  if (trip.b) {
+    const b = trip.b, base = fly ? 0 : groundY - 46;
+    player.x = trip.x + (b.x - trip.x) * k;
+    player.y = trip.y + (b.y - base - trip.y) * Math.sin(k * Math.PI / 2);
+    player.tilt = fly ? -0.2 : 0;
+    if (k < 1 && Math.hypot(b.x - player.x, b.y - base - player.y) > hunt.r + 14) return;
+    rideHome();
+    answerHunt(b);
+    return;
+  }
+  player.x = trip.x + (homeX() - trip.x) * k * (2 - k);
+  if (fly) flyPhysics(dt);
+  else player.y = trip.y * (1 - k * k);
+  if (k < 1) return;
+  trip = null;
+  if (!fly) land();
+}
+function flyPhysics(dt) {
+  player.vy = Math.min(player.vy + 1100 * dt, 560);
+  player.y += player.vy * dt;
+  const top = Math.max(80, groundY - 560);
+  if (player.y < top) { player.y = top; player.vy = 60; }
+  if (player.y > groundY - 36) { player.y = groundY - 36; player.vy = 0; }
+  player.tilt += (0.12 - player.tilt) * 3 * dt;
+}
+function land() {
+  player.y = 0; player.vy = 0; player.onGround = true;
+  player.squash = 0.8;
+  spawnPuff(player.x - 20, groundY - 4, '#d9c79e', 5);
+}
+
 function startHunt() {
   const pool = huntPool();
   const mode = pool[game.huntCycle++ % pool.length];
   /* a hunt is the only task on screen: no collectibles to chase */
   items.length = 0;
-  const fly = STAGES[game.stage].fly;
-  /* ground slots start above the driving line, so no balloon ever
-   * bumps into the vehicle by itself — answering requires a jump */
-  const slots = fly
-    ? [groundY - 130, groundY - 290, groundY - 430]
-    : [groundY - 130, groundY - 185, groundY - 240];
   if (mode === 'number') {
     const target = parseInt(Learn.pickTarget('digit'), 10);
     const arr = [String(target), ...Learn.distractors('digit', String(target), 2)]
       .map(Number).sort(() => Math.random() - 0.5);
     hunt = {
-      mode, target, t: 0, promptT: 9,
+      mode, target, t: 0, idle: 0, r: 60, promptT: 9,
       balloons: arr.map((d, i) => ({
-        x: worldW + 80 + i * 170, y: slots[i % 3], digit: d,
-        color: BALLOON_COLORS[(d + i) % BALLOON_COLORS.length], pop: 0,
+        x: worldW + 80 + i * 170, y: 0, digit: d,
+        color: BALLOON_COLORS[(d + i) % BALLOON_COLORS.length], pop: 0, grow: 1,
       })),
     };
     game.bannerT = 2.4;
@@ -1114,10 +1254,10 @@ function startHunt() {
     const arr = chars.map((ch) => LETTERS.findIndex((l) => l.ch === ch));
     const target = LETTERS.findIndex((l) => l.ch === tChar);
     hunt = {
-      mode, target, t: 0, promptT: 9,
+      mode, target, t: 0, idle: 0, r: 60, promptT: 9,
       balloons: arr.map((li, i) => ({
-        x: worldW + 80 + i * 170, y: slots[i % 3], letterIdx: li,
-        color: BALLOON_COLORS[(li + i) % BALLOON_COLORS.length], pop: 0,
+        x: worldW + 80 + i * 170, y: 0, letterIdx: li,
+        color: BALLOON_COLORS[(li + i) % BALLOON_COLORS.length], pop: 0, grow: 1,
       })),
     };
     game.bannerT = 2.4;
@@ -1129,10 +1269,10 @@ function startHunt() {
     const arr = names.map((nm) => HUNT_COLORS.findIndex((c) => c.name === nm));
     const target = HUNT_COLORS.findIndex((c) => c.name === tName);
     hunt = {
-      mode, target, t: 0, promptT: 9,
+      mode, target, t: 0, idle: 0, r: 60, promptT: 9,
       balloons: arr.map((ci, i) => ({
-        x: worldW + 80 + i * 170, y: slots[i % 3], colorIdx: ci,
-        color: HUNT_COLORS[ci].hex, pop: 0,
+        x: worldW + 80 + i * 170, y: 0, colorIdx: ci,
+        color: HUNT_COLORS[ci].hex, pop: 0, grow: 1,
       })),
     };
     game.bannerT = 2.4;
@@ -1181,19 +1321,14 @@ function startSeqGate() {
     if (!seq.includes(d)) set.add(d);
   }
   const arr = [...set].sort(() => Math.random() - 0.5);
-  const fly = STAGES[game.stage].fly;
-  /* ground slots start above the driving line, so no balloon ever
-   * bumps into the vehicle by itself — answering requires a jump */
-  const slots = fly
-    ? [groundY - 130, groundY - 290, groundY - 430]
-    : [groundY - 130, groundY - 185, groundY - 240];
   hunt = {
-    mode: 'seq', type, seq, slot, target, doneT: 0, doneMax: 0, t: 0, promptT: 9,
+    mode: 'seq', type, seq, slot, target, doneT: 0, doneMax: 0, t: 0, idle: 0, r: 60, promptT: 9,
     balloons: arr.map((d, i) => ({
-      x: worldW + 80 + i * 170, y: slots[i % 3], digit: d,
-      color: BALLOON_COLORS[(d + i) % BALLOON_COLORS.length], pop: 0,
+      x: worldW + 80 + i * 170, y: 0, digit: d,
+      color: BALLOON_COLORS[(d + i) % BALLOON_COLORS.length], pop: 0, grow: 1,
     })),
   };
+  game.bannerT = 0;                                    // the cards take the banner's place
   huntSay(true);
 }
 
@@ -1220,11 +1355,7 @@ function solveSeqGate(byAnswer) {
 function revealHunt() {
   hunt.revealT = 2.6;
   for (const b of hunt.balloons) {
-    const right = hunt.mode === 'color' ? b.colorIdx === hunt.target
-      : hunt.mode === 'letter' ? b.letterIdx === hunt.target
-      : b.digit === hunt.target;
-    if (!right) { b.pop = 99; continue; }
-    b.x = Math.max(120, Math.min(b.x, worldW - 120));
+    if (!isRight(b)) { b.pop = 99; continue; }
     spawnSparkles(b.x, b.y, 18);
   }
   SFX.collect();
@@ -1235,8 +1366,9 @@ function revealHunt() {
   Voice.say(UA.tryAgain, { queue: true, emotion: 'warm' });
 }
 
-function updateHunt(dt, v, px, py) {
-  hunt.t += dt;
+function updateHunt(dt) {
+  hunt.t += dt; hunt.idle += dt;
+  placeBalloons(dt);
   /* answer reveal: the right balloon stays put while it names itself */
   if (hunt.revealT) {
     hunt.revealT -= dt;
@@ -1254,7 +1386,7 @@ function updateHunt(dt, v, px, py) {
     if (hunt.doneT <= 0) { hunt = null; startCelebration(); }
     return;
   }
-  if (hunt.t > (hunt.mode === 'seq' ? 26 : 32)) {
+  if (hunt.t > (hunt.mode === 'seq' ? 26 : 32) && !(trip && trip.b)) {
     if (hunt.mode === 'seq') {
       /* never block the party: reveal the answer and move on */
       solveSeqGate(false);
@@ -1264,74 +1396,69 @@ function updateHunt(dt, v, px, py) {
     return;
   }
   for (const b of hunt.balloons) {
-    if (b.pop > 0) {
-      b.pop -= dt;
-      if (b.pop <= 0) { b.x = worldW + 100 + Math.random() * 140; }
-      continue;
-    }
-    b.x -= v * 0.55 * dt;
-    if (b.x < -60) b.x = worldW + 80;
-    if (Math.hypot(px - b.x, py - b.y) < 72) {
-      const right = hunt.mode === 'color' ? b.colorIdx === hunt.target
-        : hunt.mode === 'letter' ? b.letterIdx === hunt.target
-        : b.digit === hunt.target;
-      if (right) {
-        SFX.combo(); SFX.collect();
-        spawnSparkles(b.x, b.y, 20);
-        let newly = false;
-        if (hunt.mode === 'number') {
-          floats.push({ x: b.x, y: b.y - 10, text: String(b.digit), age: 1.2, maxAge: 1.2 });
-          Voice.say(UA.huntRight(UA.digits[b.digit - 1]), { force: true, emotion: 'excited' });
-          newly = Learn.record('digit', String(b.digit), true);
-          if (newly) Voice.say(UA.digitDone(UA.digits[b.digit - 1]), { queue: true, emotion: 'excited' });
-        } else if (hunt.mode === 'color') {
-          Voice.say(UA.colorRight(HUNT_COLORS[b.colorIdx].name), { force: true, emotion: 'excited' });
-          newly = Learn.record('color', HUNT_COLORS[b.colorIdx].name, true);
-          if (newly) Voice.say(UA.colorDone(HUNT_COLORS[b.colorIdx].masc), { queue: true, emotion: 'excited' });
-        } else if (hunt.mode === 'letter') {
-          Voice.say(UA.letterRight(LETTERS[b.letterIdx].say), { force: true, emotion: 'excited' });
-          newly = Learn.record('letter', LETTERS[b.letterIdx].ch, true);
-          if (newly) Voice.say(UA.letterDone(LETTERS[b.letterIdx].say), { queue: true, emotion: 'excited' });
-        } else {
-          /* number-track gate solved */
-          floats.push({ x: b.x, y: b.y - 10, text: String(b.digit), age: 1.2, maxAge: 1.2 });
-          spawnSparkles(b.x, b.y, 20);
-          solveSeqGate(true);
-          return;
-        }
-        /* mastering a fact earns a little firework of its own */
-        if (newly) spawnSparkles(b.x, b.y, 34);
-        game.collected++;
-        game.idleT = 0;
-        hunt = null;
-        game.huntRestT = 6;
-        maybeFinishStage();
-        return;
-      }
-      SFX.wrong();
-      spawnPuff(b.x, b.y, b.color, 9);
-      /* the wrong-line names the target, so don't re-prompt right away */
-      hunt.promptT = 9;
-      /* only the first miss per hunt counts against the streak — balloon
-       * bumping while playing should not tank the stats */
-      const rec = !hunt.failRec;
-      hunt.failRec = true;
-      if (hunt.mode === 'number') {
-        Voice.say(UA.huntWrong(UA.digits[b.digit - 1], UA.digits[hunt.target - 1]), { force: true, emotion: 'calm' });
-        if (rec) Learn.record('digit', String(hunt.target), false);
-      } else if (hunt.mode === 'color') {
-        Voice.say(UA.colorWrong(HUNT_COLORS[b.colorIdx].name, HUNT_COLORS[hunt.target].acc), { force: true, emotion: 'calm' });
-        if (rec) Learn.record('color', HUNT_COLORS[hunt.target].name, false);
-      } else if (hunt.mode === 'letter') {
-        Voice.say(UA.letterWrong(LETTERS[b.letterIdx].say, LETTERS[hunt.target].say), { force: true, emotion: 'calm' });
-        if (rec) Learn.record('letter', LETTERS[hunt.target].ch, false);
-      } else {
-        Voice.say(UA.huntWrong(UA.digits[b.digit - 1], UA.digits[hunt.target - 1]), { force: true, emotion: 'calm' });
-        if (rec) Learn.record('digit', String(hunt.target), false);
-      }
-      b.pop = 1.4;
-    }
+    if (b.pop <= 0) continue;
+    b.pop -= dt;
+    if (b.pop <= 0) b.grow = 0;                        // a new one inflates in its place
   }
+}
+
+/* The vehicle has touched the balloon it was sent to. */
+function answerHunt(b) {
+  if (isRight(b)) {
+    SFX.combo(); SFX.collect();
+    spawnSparkles(b.x, b.y, 20);
+    let newly = false;
+    if (hunt.mode === 'number') {
+      floats.push({ x: b.x, y: b.y - 10, text: String(b.digit), age: 1.2, maxAge: 1.2 });
+      Voice.say(UA.huntRight(UA.digits[b.digit - 1]), { force: true, emotion: 'excited' });
+      newly = !hunt.helped && Learn.record('digit', String(b.digit), true);
+      if (newly) Voice.say(UA.digitDone(UA.digits[b.digit - 1]), { queue: true, emotion: 'excited' });
+    } else if (hunt.mode === 'color') {
+      Voice.say(UA.colorRight(HUNT_COLORS[b.colorIdx].name), { force: true, emotion: 'excited' });
+      newly = !hunt.helped && Learn.record('color', HUNT_COLORS[b.colorIdx].name, true);
+      if (newly) Voice.say(UA.colorDone(HUNT_COLORS[b.colorIdx].masc), { queue: true, emotion: 'excited' });
+    } else if (hunt.mode === 'letter') {
+      Voice.say(UA.letterRight(LETTERS[b.letterIdx].say), { force: true, emotion: 'excited' });
+      newly = !hunt.helped && Learn.record('letter', LETTERS[b.letterIdx].ch, true);
+      if (newly) Voice.say(UA.letterDone(LETTERS[b.letterIdx].say), { queue: true, emotion: 'excited' });
+    } else {
+      /* number-track gate solved */
+      floats.push({ x: b.x, y: b.y - 10, text: String(b.digit), age: 1.2, maxAge: 1.2 });
+      spawnSparkles(b.x, b.y, 20);
+      solveSeqGate(!hunt.helped);
+      return;
+    }
+    /* mastering a fact earns a little firework of its own */
+    if (newly) spawnSparkles(b.x, b.y, 34);
+    game.collected++;
+    game.idleT = 0;
+    hunt = null;
+    game.huntRestT = 6;
+    maybeFinishStage();
+    return;
+  }
+  SFX.wrong();
+  spawnPuff(b.x, b.y, b.color, 9);
+  /* the wrong-line names the target, so don't re-prompt right away */
+  hunt.promptT = 9;
+  /* only the first miss per hunt counts against the streak — balloon
+   * bumping while playing should not tank the stats */
+  const rec = !hunt.failRec;
+  hunt.failRec = true;
+  if (hunt.mode === 'number') {
+    Voice.say(UA.huntWrong(UA.digits[b.digit - 1], UA.digits[hunt.target - 1]), { force: true, emotion: 'calm' });
+    if (rec) Learn.record('digit', String(hunt.target), false);
+  } else if (hunt.mode === 'color') {
+    Voice.say(UA.colorWrong(HUNT_COLORS[b.colorIdx].name, HUNT_COLORS[hunt.target].acc), { force: true, emotion: 'calm' });
+    if (rec) Learn.record('color', HUNT_COLORS[hunt.target].name, false);
+  } else if (hunt.mode === 'letter') {
+    Voice.say(UA.letterWrong(LETTERS[b.letterIdx].say, LETTERS[hunt.target].say), { force: true, emotion: 'calm' });
+    if (rec) Learn.record('letter', LETTERS[hunt.target].ch, false);
+  } else {
+    Voice.say(UA.huntWrong(UA.digits[b.digit - 1], UA.digits[hunt.target - 1]), { force: true, emotion: 'calm' });
+    if (rec) Learn.record('digit', String(hunt.target), false);
+  }
+  b.pop = 1.4;
 }
 
 /* ---------------- Funny obstacles ---------------- */
@@ -1466,7 +1593,8 @@ function collect(it) {
 
 function startCelebration() {
   game.state = 'celebrate';
-  if (window.Stats) Stats.level(STAGES[game.stage].name);
+  try { if (window.Stats) Stats.level(STAGES[game.stage].name); }
+  catch (e) { /* damaged journal: the game goes on without it */ }
   finishLevel();
   /* intro + count ten stars aloud + warm praise, with fireworks all along */
   game.celebT = 10.5;
@@ -1475,12 +1603,26 @@ function startCelebration() {
   game.celebStepT = 1.6;       // give the intro line a moment
   game.celebPraised = false;
   game.celebGuest = (Math.random() * 2) | 0;
-  hunt = null;
+  hunt = null; trip = null;
   obstacles.length = 0;
   burstConfetti();
   SFX.fanfare();
   Voice.say(UA.countIntro, { force: true, emotion: 'warm' });
   SFX.humStop();
+}
+
+/* A firework where the finger is, or somewhere in the sky. */
+function firework(x = worldW * (0.15 + Math.random() * 0.7), y = worldH * (0.12 + Math.random() * 0.3)) {
+  SFX.firework();
+  if (particles.length > 500) return;                  // ten fingers at once
+  const col = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#ff8fab'][(Math.random() * 5) | 0];
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2, sp = 130 + Math.random() * 110;
+    particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      life: 0.8, maxLife: 0.8, color: i % 4 ? col : '#fff', r: 3.5 + Math.random() * 3, type: 'spark',
+    });
+  }
 }
 
 function applyStageSound() {
@@ -1498,12 +1640,18 @@ function applyStageSound() {
 }
 
 /* ---- The prize: after the party a gift box holds the next vehicle ----
- * A tap opens it (it opens by itself if nobody taps), the vehicle hops out
- * and names itself, another tap drives it off into the next level. */
+ * A tap opens it (it opens by itself if nobody taps), the earned vehicle
+ * hops out with two others beside it, and the tapped one drives off into
+ * the next level. Without a tap the earned one goes by itself. */
 const GIFT = { open: 3.5, ready: 1.2, go: 7, leave: 0.7 };
 
 function startGift() {
+  const was = game.stage;
   game.stage = level % STAGES.length;   // the new world is already behind the box
+  const others = STAGES.map((_, i) => i).filter((i) => i !== game.stage && i !== was);
+  const other = () => others.splice((Math.random() * others.length) | 0, 1)[0];
+  game.giftRides = [other(), game.stage, other()];
+  game.giftPick = 1;
   game.state = 'gift';
   game.giftT = 0; game.giftOpenT = -1; game.giftGoT = -1;
   particles.length = 0; floats.length = 0; confetti.length = 0;
@@ -1520,9 +1668,30 @@ function openGift() {
   Voice.say(STAGES[game.stage].say, { force: true, show: false });
 }
 
-function tapGift() {
-  if (game.giftOpenT < 0) { if (game.giftT > 0.5) openGift(); }
-  else if (game.giftGoT < 0 && game.giftOpenT > GIFT.ready) { game.giftGoT = 0; SFX.whoosh(); }
+/* The three places side by side; the earned vehicle has the biggest one. */
+function giftSlots() {
+  const all = Math.min(worldW - 24, 1000), gap = all * 0.02;
+  const cy = Math.max(worldH * 0.62, 335);
+  return game.giftRides.map((stage, i) => ({
+    stage, x: worldW / 2 + (i - 1) * (all * 0.33 + gap), y: cy,
+    w: all * (i === 1 ? 0.36 : 0.3), h: i === 1 ? 236 : 200,
+  }));
+}
+
+/* Without coordinates (keyboard, timeout) the earned vehicle goes. */
+function tapGift(x, y) {
+  if (game.giftOpenT < 0) { if (game.giftT > 0.5) openGift(); return; }
+  if (game.giftGoT >= 0 || game.giftOpenT < GIFT.ready) return;
+  let i = 1;
+  if (x !== undefined) {
+    i = giftSlots().findIndex((c) => Math.abs(x - c.x) < c.w / 2 + 6 && Math.abs(y - c.y) < c.h / 2 + 20);
+    if (i < 0) { spawnSparkles(x, y, 8); return; }
+  }
+  game.giftPick = i;
+  game.giftGoT = 0;
+  saveRide(game.giftRides[i]);
+  SFX.whoosh();
+  if (i !== 1) Voice.say(STAGES[game.giftRides[i]].say, { force: true, show: false });
 }
 
 function updateGift(dt) {
@@ -1534,7 +1703,11 @@ function updateGift(dt) {
     if (game.giftGoT < 0 && game.giftOpenT > GIFT.go) tapGift();
     if (game.giftGoT >= 0) {
       game.giftGoT += dt;
-      if (game.giftGoT > GIFT.leave) { startStage(6.4); return; }
+      if (game.giftGoT > GIFT.leave) {
+        if (game.giftPick !== 1) { game.stage = game.giftRides[game.giftPick]; applyStageSound(); }
+        startStage(6.4);
+        return;
+      }
     }
   }
   updateParticles(dt);
@@ -1557,7 +1730,8 @@ function startStage(countT) {
   items.length = 0; puddles.length = 0; trail.length = 0; floats.length = 0;
   obstacles.length = 0;
   wagons[0].y = 0; wagons[1].y = 0;
-  hunt = null;
+  hunt = null; trip = null;
+  player.x = homeX();
   /* fresh spawn rhythm every stage — no leftover timers firing instantly */
   itemTimer = 1.2; puddleTimer = 8; obstacleTimer = 9; flybyTimer = 12;
   game.huntRestT = 0;
@@ -1580,7 +1754,7 @@ function update(dt) {
         Voice.say(UA.numbers[game.celebCount - 1] + '!', { queue: true });
         const f = Math.min(1, worldW / 660);
         const x0 = worldW / 2 - 4.5 * 52 * f;
-        floats.push({ x: x0 + (game.celebCount - 1) * 52 * f, y: worldH * 0.36 - 50, text: String(game.celebCount), age: 0.9, maxAge: 0.9 });
+        floats.push({ x: x0 + (game.celebCount - 1) * 52 * f, y: celebRowY() - 38, text: String(game.celebCount), age: 0.9, maxAge: 0.9 });
       }
     } else if (!game.celebPraised) {
       game.celebPraised = true;
@@ -1594,17 +1768,7 @@ function update(dt) {
     game.celebFwT -= dt;
     if (game.celebFwT <= 0) {
       game.celebFwT = 0.9 + Math.random() * 0.6;
-      const fx = worldW * (0.15 + Math.random() * 0.7);
-      const fy = worldH * (0.12 + Math.random() * 0.3);
-      const col = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#ff8fab'][(Math.random() * 5) | 0];
-      for (let i = 0; i < 26; i++) {
-        const a = (i / 26) * Math.PI * 2, sp = 130 + Math.random() * 110;
-        particles.push({
-          x: fx, y: fy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-          life: 0.8, maxLife: 0.8, color: col, r: 3.5 + Math.random() * 3, type: 'spark',
-        });
-      }
-      SFX.firework();
+      firework();
     }
     updateParticles(dt);
     updateFloats(dt);
@@ -1686,23 +1850,14 @@ function update(dt) {
   }
 
   /* player physics */
-  player.x = (cfg.key === 'train' || cfg.key === 'truck') ? Math.min(320, worldW * 0.45) : Math.min(240, worldW * 0.3);
-  if (cfg.fly) {
-    player.vy = Math.min(player.vy + 1100 * dt, 560);
-    player.y += player.vy * dt;
-    const top = Math.max(80, groundY - 560);
-    if (player.y < top) { player.y = top; player.vy = 60; }
-    if (player.y > groundY - 36) { player.y = groundY - 36; player.vy = 0; }
-    player.tilt += (0.12 - player.tilt) * 3 * dt;
-  } else {
-    if (!player.onGround) {
+  if (trip) updateTrip(dt, cfg.fly);
+  else {
+    player.x = homeX();
+    if (cfg.fly) flyPhysics(dt);
+    else if (!player.onGround) {
       player.vy += 2800 * dt;
       player.y += player.vy * dt;
-      if (player.y >= 0) {
-        player.y = 0; player.vy = 0; player.onGround = true;
-        player.squash = 0.8;
-        spawnPuff(player.x - 20, groundY - 4, '#d9c79e', 5);
-      }
+      if (player.y >= 0) land();
     }
   }
   player.squash += (1 - player.squash) * 8 * dt;
@@ -1758,7 +1913,7 @@ function update(dt) {
     game.huntCount++;
     startHunt();
   }
-  if (hunt) updateHunt(dt, v, player.x, pyNow);
+  if (hunt) updateHunt(dt);
   /* safety net: if the finishing gate ever got lost, bring it back */
   if (game.mathGate && !hunt && game.collected >= GOAL && game.state === 'play') {
     if (settings.numbers) startSeqGate(); else startCelebration();
@@ -3251,40 +3406,63 @@ function drawItems() {
   }
 }
 
+/* A big finger tapping at (x, y): "touch here". */
+function drawHand(x, y) {
+  ctx.font = '64px system-ui';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#2b2d42';
+  ctx.fillText('👆', x, y + 26 + Math.abs(Math.sin(game.time * 4)) * 14);
+}
+
+/* Hints for a child who only watches: a finger visits every balloon in
+ * turn, and much later the right one starts to glow. */
+const HINT = { hand: 6, right: 17, step: 1.3 };
+
 function drawBalloons() {
   if (!hunt) return;
+  const glow = hunt.revealT > 0 || (huntOpen() && hunt.t > HINT.right);
   for (const b of hunt.balloons) {
     if (b.pop > 0) continue;
     const bobY = b.y + Math.sin(game.time * 2.4 + (b.digit || b.colorIdx || b.letterIdx || 0)) * 6;
+    ctx.save();
+    ctx.translate(b.x, bobY);
+    /* drawn for a radius of 34, scaled to the current one */
+    const k = hunt.r / 34 * (0.2 + 0.8 * b.grow);
+    ctx.scale(k, k);
     /* string */
-    ctx.strokeStyle = 'rgba(90,70,50,.6)'; ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(90,70,50,.6)'; ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(b.x, bobY + 32);
-    ctx.quadraticCurveTo(b.x + 6, bobY + 50, b.x - 3, bobY + 66);
+    ctx.moveTo(0, 38);
+    ctx.quadraticCurveTo(5, 45, -2, 54);
     ctx.stroke();
     /* balloon */
     ctx.fillStyle = b.color;
-    ctx.beginPath(); ctx.arc(b.x, bobY, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(b.x - 6, bobY + 32); ctx.lineTo(b.x + 6, bobY + 32); ctx.lineTo(b.x, bobY + 40);
+    ctx.moveTo(-6, 32); ctx.lineTo(6, 32); ctx.lineTo(0, 40);
     ctx.closePath(); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.5)';
-    ctx.beginPath(); ctx.ellipse(b.x - 12, bobY - 12, 7, 11, 0.6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-12, -12, 7, 11, 0.6, 0, Math.PI * 2); ctx.fill();
     /* digit/letter disc — colour hunts keep the balloon plain */
     if (hunt.mode !== 'color') {
       ctx.fillStyle = 'rgba(255,255,255,.92)';
-      ctx.beginPath(); ctx.arc(b.x, bobY, hunt.mode === 'letter' ? 28 : 21, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#2b2d42';
-      ctx.font = hunt.mode === 'letter' ? '900 42px system-ui' : '900 30px system-ui';
+      ctx.font = '900 42px system-ui';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(hunt.mode === 'letter' ? LETTERS[b.letterIdx].ch : String(b.digit), b.x, bobY + 1);
+      ctx.fillText(hunt.mode === 'letter' ? LETTERS[b.letterIdx].ch : String(b.digit), 0, 1);
     }
-    /* golden halo around the revealed answer */
-    if (hunt.revealT > 0) {
-      ctx.strokeStyle = '#ffd000'; ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.arc(b.x, bobY, 45 + Math.sin(game.time * 6) * 4, 0, Math.PI * 2); ctx.stroke();
+    /* golden halo around the right answer */
+    if (glow && isRight(b)) {
+      ctx.strokeStyle = '#ffd000'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(0, 0, 38 + Math.sin(game.time * 6) * 2, 0, Math.PI * 2); ctx.stroke();
     }
+    ctx.restore();
   }
+  if (!huntOpen() || trip || hunt.idle < HINT.hand) return;
+  const up = hunt.balloons.filter((b) => b.pop <= 0);
+  const b = glow ? up.find(isRight) : up[Math.floor((hunt.idle - HINT.hand) / HINT.step) % up.length];
+  if (b) drawHand(b.x, b.y + hunt.r * 0.72);
 }
 
 function drawHuntCard() {
@@ -3314,12 +3492,14 @@ function drawHuntCard() {
 
 /* The number track: three big cards front and centre. The blank one
  * pulses with a «?», and turns green once the right digit is caught. */
-function drawSeqCards() {
+function seqCards() {
   const f = Math.min(1, worldW / 660);
-  const cw = 86 * f, ch = 104 * f, gap = 14 * f;
+  return { f, cw: 86 * f, ch: 104 * f, gap: 14 * f, y0: 86, bottom: 86 + 104 * f };
+}
+function drawSeqCards() {
+  const { f, cw, ch, gap, y0 } = seqCards();
   const total = 3 * cw + 2 * gap;
   const x0 = worldW / 2 - total / 2;
-  const y0 = 86;
   for (let i = 0; i < 3; i++) {
     const x = x0 + i * (cw + gap);
     const isBlank = i === hunt.slot && hunt.doneT <= 0;
@@ -3566,15 +3746,18 @@ function drawBanner() {
   drawOutlinedText(game.bannerText, worldW / 2, Math.max(86, worldH * 0.16), size, '#fff', '#1d6fb8', k);
 }
 
+/* the counted stars stay above the FINISH banner on low screens */
+const celebRowY = () => Math.min(worldH * 0.36, groundY - 298);
+
 function drawCelebration() {
   const t = game.time;
-  drawOutlinedText(UA.celebrate, worldW / 2, worldH * 0.22, 56, '#ffd000', '#c46a00', 1 + Math.sin(t * 5) * 0.04);
+  drawOutlinedText(UA.celebrate, worldW / 2, Math.min(worldH * 0.22, celebRowY() - 108), 50, '#ffd000', '#c46a00', 1 + Math.sin(t * 5) * 0.04);
 
   /* big star row counted one by one (number learning) */
   const fRow = Math.min(1, worldW / 660);
   const gapRow = 52 * fRow;
   const x0 = worldW / 2 - 4.5 * gapRow;
-  const yRow = worldH * 0.36;
+  const yRow = celebRowY();
   for (let i = 0; i < GOAL; i++) {
     const lit = i < game.celebCount;
     const isNew = i === game.celebCount - 1;
@@ -3655,7 +3838,6 @@ function drawGiftBox(cx, by, s, shake) {
 }
 
 function drawGiftScene() {
-  const cfg = STAGES[game.stage];
   const cx = worldW / 2, by = worldH - 105;
   const open = game.giftOpenT;
   /* turning rays of light behind the prize */
@@ -3668,39 +3850,53 @@ function drawGiftScene() {
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-46, -330); ctx.lineTo(46, -330); ctx.closePath(); ctx.fill();
   }
   ctx.restore();
-  drawOutlinedText('Рівень ' + (level + 1), cx, by - 350, 58, '#ffd000', '#c46a00', 1);
-
   if (open < 0) {
+    drawOutlinedText('Рівень ' + (level + 1), cx, by - 350, 58, '#ffd000', '#c46a00', 1);
     const pop = Math.min(1, game.giftT * 3);
     drawGiftBox(cx, by, 1.15 * pop * (1 + Math.sin(game.time * 5) * 0.04), 0.06);
     return;
   }
-  const k = Math.min(1, open / 0.8);
-  const out = 1 - Math.pow(1 - k, 3);
-  const [off, len] = PRIZE_BOX[cfg.key] || [0, 150];
-  const s = Math.min(2.1, worldW * 0.86 / len) * (0.35 + 0.65 * out);
-  const hop = Math.sin(k * Math.PI) * 70 + (k === 1 ? Math.abs(Math.sin(open * 3)) * 6 : 0);
-  const leave = game.giftGoT > 0 ? Math.pow(game.giftGoT / GIFT.leave, 2) * (worldW * 0.5 + len * s) : 0;
-  ctx.save();
-  ctx.translate(cx + leave - off * s, by - hop);
-  ctx.scale(s, s);
-  drawVehicle(cfg.key, 0, 0, -46, 1, 0, game.time);
-  ctx.restore();
-  drawOutlinedText(cfg.name, cx, by - 292, 40, '#fff', '#1d6fb8', out);
-
-  if (open > GIFT.ready && game.giftGoT < 0) {
-    const p = 1 + Math.sin(game.time * 6) * 0.05;
+  const slots = giftSlots();
+  const cy = slots[1].y;
+  drawOutlinedText('Рівень ' + (level + 1), cx, cy - 252, 52, '#ffd000', '#c46a00', 1);
+  drawOutlinedText(UA.rideNext, cx, cy - 178, 40, '#fff', '#1d6fb8', Math.min(1, open * 3));
+  slots.forEach((c, i) => {
+    /* the earned one hops out first, the others follow */
+    const k = Math.max(0, Math.min(1, (open - (i === 1 ? 0 : 0.35)) / 0.7));
+    if (k <= 0) return;
+    const st = STAGES[c.stage], earned = i === 1, chosen = i === game.giftPick;
+    const go = Math.max(0, game.giftGoT);
+    const out = 1 - Math.pow(1 - k, 3);
     ctx.save();
-    ctx.translate(cx, worldH - 46);
-    ctx.scale(p, p);
-    ctx.fillStyle = '#c46a00'; rr(-150, -34, 300, 76, 38); ctx.fill();
-    ctx.fillStyle = '#ffb703'; rr(-150, -40, 300, 74, 37); ctx.fill();
-    ctx.fillStyle = '#7a3c00';
-    ctx.font = '900 38px ui-rounded, system-ui';
+    ctx.translate(c.x, c.y);
+    if (game.giftGoT >= 0) ctx.globalAlpha = Math.max(0, 1 - go * (chosen ? 1.2 : 4));
+    ctx.save();
+    ctx.scale(out, out);
+    if (earned) {
+      ctx.fillStyle = 'rgba(255, 208, 0, ' + (0.4 + Math.sin(game.time * 5) * 0.15) + ')';
+      rr(-c.w / 2 - 10, -c.h / 2 - 10, c.w + 20, c.h + 20, 36); ctx.fill();
+    }
+    ctx.fillStyle = earned ? '#ffe9a8' : '#cfe8fb';     // tinted: some vehicles are white
+    rr(-c.w / 2, -c.h / 2, c.w, c.h, 28); ctx.fill();
+    ctx.strokeStyle = earned ? '#ffb703' : '#fff'; ctx.lineWidth = earned ? 7 : 5; ctx.stroke();
+    ctx.fillStyle = '#1d6fb8';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('Поїхали! ▶', 0, -2);
+    ctx.font = '900 26px ui-rounded, system-ui';
+    const fit = Math.min(1, (c.w - 24) / ctx.measureText(st.name).width);
+    ctx.font = '900 ' + 26 * fit + 'px ui-rounded, system-ui';
+    ctx.fillText(st.name, 0, c.h / 2 - 28);
     ctx.restore();
-  }
+    if (chosen) ctx.globalAlpha = 1;
+    const [off, len] = PRIZE_BOX[st.key] || [0, 165];
+    const s = Math.min(1.45, (c.w - 22) / len) * (0.35 + 0.65 * out);
+    const hop = Math.sin(k * Math.PI) * 60 + (k === 1 ? Math.abs(Math.sin(open * 3 + i)) * 6 : 0);
+    const leave = chosen && go > 0 ? Math.pow(go / GIFT.leave, 2) * (worldW - c.x + len * s) : 0;
+    ctx.translate(leave - off * s, c.h / 2 - 62 - hop);
+    ctx.scale(s, s);
+    drawVehicle(st.key, 0, 0, -46, 1, 0, game.time);
+    ctx.restore();
+  });
+  if (open > GIFT.ready + 1.5 && game.giftGoT < 0) drawHand(cx, cy + slots[1].h / 2 + 8);
 }
 
 function drawFlyby() {
@@ -3715,8 +3911,8 @@ function drawDog() {
   if (!dog) return;
   const fade = Math.min(1, dog.t);
   ctx.globalAlpha = fade;
-  if (dog.breed === 2) drawTyson(player.x - 120, groundY, game.time);
-  else drawHusky(player.x - 130, groundY, game.time, dog.breed);
+  if (dog.breed === 2) drawTyson(homeX() - 120, groundY, game.time);
+  else drawHusky(homeX() - 130, groundY, game.time, dog.breed);
   ctx.globalAlpha = 1;
 }
 
@@ -3764,7 +3960,7 @@ const muteBtn = document.getElementById('muteBtn');
 if (level > 0) document.getElementById('playLevel').textContent = 'Рівень ' + (level + 1);
 document.getElementById('playBtn').addEventListener('click', () => {
   initAudio();
-  if (actx.state === 'suspended') actx.resume();
+  wakeAudio();
   titleEl.style.display = 'none';
   muteBtn.style.display = 'block';
   startStage(7.4);
@@ -3847,13 +4043,29 @@ muteBtn.addEventListener('click', (e) => {
   muteBtn.textContent = muted ? '🔇' : '🔊';
   if (masterGain) masterGain.gain.value = muted ? 0 : 0.9;
   if (muted) Voice.stop();
+  else wakeAudio();
 });
 
 document.addEventListener('visibilitychange', () => {
   if (!actx) return;
-  if (document.hidden) actx.suspend();
-  else if (game.state !== 'title' && !muted) actx.resume();
+  if (document.hidden) actx.suspend().catch(() => { /* already interrupted */ });
+  else wakeAudio();
 });
+window.addEventListener('pageshow', wakeAudio);
+
+/* ---- offline play: a new version applies at once only on the title screen ---- */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const had = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had || reloading || game.state !== 'title' || !progressEl.hidden) return;
+    reloading = true;
+    location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { /* plays online */ });
+  });
+}
 </script>
 </body>
 </html>
