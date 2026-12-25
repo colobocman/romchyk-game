@@ -2,6 +2,9 @@
 
 Date: 2026-06-11
 
+> These notes describe the first version (`v1/`). The current one, for a
+> 5-year-old, is described in the README: jumping is now an answer.
+
 ## Goal
 
 A browser game for Romchyk (3.5 years old) that his parents can open from a

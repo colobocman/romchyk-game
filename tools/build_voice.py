@@ -26,10 +26,18 @@ assert len(shown) == len(said) == 112
 clean = lambda s: s.replace('\u0301', '').replace('\u02bc', "'")
 alias = {clean(a): b for a, b in zip(shown, said) if clean(a) != b}
 
-keys = ['Знайди букву', 'Це буква', 'Це цифра', 'Молодець!', 'Супер!', 'Чудово!', 'Так тримати!'] + list('АОМТСІКВНИРЛЕУДПБ') + [f'{i}!' for i in range(1, 11)]
+keys = ['Знайди букву', 'Це буква', 'Це цифра', 'Молодець!', 'Супер!', 'Чудово!', 'Так тримати!'] + list('ОАМТНРСІКЛПЕВИДУЯЗБГЧЙЖ') + [f'{i}!' for i in range(1, 11)]
 clips = {k: old[k] for k in keys}
 farm = set(extra.TAKES['T2'] + extra.TAKES['T3'] + extra.TAKES['T4'] + extra.TAKES['T5'] + extra.TAKES['T1'][26:] + extra.TAKES['M1'])
 clips.update({k: v for k, v in new.items() if k not in farm})
+# The questions of quest.js: words, sums and short prompts.
+quest = open('quest.js', encoding='utf-8').read()
+words = re.findall(r"\['([А-ЯІЇЄҐ]+)', '[^']+'(?:, '([^']+)')?\]", quest[quest.index('Quest.WORDS'):quest.index('Quest.wordKey')])
+ask = [k or w[0] + w[1:].lower() + '!' for w, k in words] + ['Скільки буде', 'Майже! Спробуй ще раз!'] + re.findall(r"'([А-ЯІЇЄҐ][а-яіїєґ][^']*[!?.])'", quest[quest.index('Quest.wordKey'):])
+ask += [f'{i} плюс' for i in range(2, 10)] + [f'{i} мінус' for i in range(5, 11)] + [f'{i}?' for i in range(1, 10)]
+for k in ask:
+    if k in old or k in new: clips[k] = old.get(k) or new[k]
+    else: print('no recording:', k)
 
 
 def djb2(text):

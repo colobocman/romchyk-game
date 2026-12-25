@@ -1,6 +1,6 @@
 # Romchyk: The Big Race (Ромчик: Великі Перегони)
 
-A one-button browser game for a 3.5-year-old who loves cars, motorcycles,
+A one-button browser game for a 5-year-old who loves cars, motorcycles,
 drones, and his two huskies. No install, no build, no dependencies — a single
 `index.html` that runs in any modern browser on iPhone, iPad, or Mac.
 
@@ -29,22 +29,29 @@ drones, and his two huskies. No install, no build, no dependencies — a single
   gives a turbo boost with wind streaks, the world gradually speeds up as
   stars are collected, and celebrations end with fireworks.
 
-### Number learning
+### The quest
 
-- The game counts every collected toy out loud in Ukrainian (1 to 10), a big
-  digit pops on screen, and the progress stars are numbered 1–10.
-- Twice per stage the voice asks for a letter, a digit or a colour, and three
-  big balloons fly in and stop. Tap one and the vehicle goes to it by itself.
-  The right one earns a star and praise; a wrong one gently names itself and
-  asks again. Taps anywhere else never count as an answer.
+- Every race is a quest of ten questions, shown on a card under the stars:
+  spell two words, continue rows of numbers up to 50 (steps of 1, 2, 3, 5…,
+  forwards and backwards), find the missing letter, or solve sums up to 20.
+- For each question two bubbles come, one low and one high. Drive under or
+  jump up to the right one. A wrong one just bursts and the question returns;
+  after two misses the right one turns gold.
+- After five stars three big balloons ask something else (count a crowd, a
+  sum, a letter). Tapping the right one gives a turbo boost.
+- After ten stars a row of five numbers with a gap leads to the party.
+- A race with at most two mistakes makes the next one harder, six or more
+  make it easier. Numbers above ten have no recording, so they are only shown.
+- The previous version, for younger players, lives in `v1/` with its own
+  progress (`romchyk-…` keys; this one uses `romchyk2-…`).
 
 ### Tap toys
 
 - Tap the vehicle: it honks its own sound (beep, vroom, siren, choo-choo…).
 - Tap a running husky: bark and floating hearts.
 - Tap the sun or the moon: a giggle and fast-spinning sun rays.
-- Bones call Sheila or Rey to run alongside. Gifts burst into bonus stars.
-  Three quick collects in a row earn a rainbow trail and extra praise.
+- Bones call Sheila or Rey to run alongside. Gifts burst into sparkles.
+  Three right answers in a row earn a rainbow trail and extra praise.
 
 ## Features
 
@@ -60,7 +67,7 @@ drones, and his two huskies. No install, no build, no dependencies — a single
 
 ## Development
 
-Everything lives in `index.html`. Serve it with any static server:
+The game lives in `index.html`, the questions in `quest.js`; `node tests/quest.test.js` checks them and the voice. Serve it with any static server:
 
 ```sh
 python3 -m http.server 8000
