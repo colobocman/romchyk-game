@@ -29,6 +29,8 @@ alias = {clean(a): b for a, b in zip(shown, said) if clean(a) != b}
 keys = ['Знайди букву', 'Це буква', 'Це цифра', 'Молодець!', 'Супер!', 'Чудово!', 'Так тримати!'] + list('ОАМТНРСІКЛПЕВИДУЯЗБГЧЙЖ') + [f'{i}!' for i in range(1, 11)]
 clips = {k: old[k] for k in keys}
 farm = set(extra.TAKES['T2'] + extra.TAKES['T3'] + extra.TAKES['T4'] + extra.TAKES['T5'] + extra.TAKES['T1'][26:] + extra.TAKES['M1'])
+# Lines recorded later for the other games come in only when this game says them (see ask below).
+farm |= {k for t in extra.NIGHT for k in extra.TAKES[t] if k not in html}
 clips.update({k: v for k, v in new.items() if k not in farm})
 # The questions of quest.js: words, sums and short prompts.
 quest = open('quest.js', encoding='utf-8').read()
