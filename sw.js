@@ -1,6 +1,6 @@
 /* Offline play. Bump CACHE with every release: the page is served from the
  * cache, so players only see a new version when this file changes. */
-const CACHE = 'rp-v25';
+const CACHE = 'rp-v26';
 /* Voice clips are kept as they are first played, across versions. A clip's
  * name is a hash of its phrase; if clips are ever re-recorded, rename this. */
 const AUDIO = 'rp-leda2';
@@ -36,7 +36,7 @@ async function clip(e) {
   const cache = await caches.open(AUDIO);
   const hit = await cache.match(url);
   if (hit) return hit;
-  const res = await fetch(url);
+  const res = await fetch(url, { cache: 'no-cache' }); /* else the browser's own 10-minute copy of a replaced clip would stay for good */
   if (res.status === 200) e.waitUntil(cache.put(url, res.clone()).catch(() => { /* storage full */ }));
   return res;
 }
