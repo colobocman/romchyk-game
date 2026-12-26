@@ -76,7 +76,7 @@ drones, and his two huskies. No install, no build, no dependencies — a single
 
 ## Development
 
-The game lives in `index.html`, the questions in `quest.js`; `node tests/quest.test.js` checks them and the voice. Serve it with any static server:
+The game lives in `index.html`, the questions in `quest.js`, the adventures between them (two per vehicle), the weather, seasons, passers-by and finish parties in `rides.js`; `node tests/quest.test.js` checks them and the voice. Serve it with any static server:
 
 ```sh
 python3 -m http.server 8000

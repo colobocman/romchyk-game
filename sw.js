@@ -5,7 +5,7 @@ const CACHE = 'rp-v16';
  * name is a hash of its phrase; if clips are ever re-recorded, rename this. */
 const AUDIO = 'rp-leda';
 const FILES = [
-  './', './index.html', './stats.js', './voice-list.js', './quest.js', './manifest.json', './icon.svg',
+  './', './index.html', './stats.js', './voice-list.js', './quest.js', './rides.js', './manifest.json', './icon.svg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
 ];
 

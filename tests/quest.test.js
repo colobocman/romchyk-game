@@ -57,6 +57,16 @@ check('букви, числа й головні фрази озвучено', si
 const djb2 = (t) => { let h = 5381; for (const b of Buffer.from(t)) h = ((h * 33) ^ b) >>> 0; return h.toString(16).padStart(8, '0'); };
 check('файли записів на місці', [...keys].every((k) => silent.includes(k) || fs.existsSync(path.join(__dirname, '../voice', djb2(k) + '-0.mp3'))));
 
+// --- пригоди між завданнями ---
+const rides = read('rides.js');
+const own = eval('(' + rides.match(/const RIDES = (\{[\s\S]*?\n\});/)[1] + ')'), said2 = eval('(' + rides.match(/const RIDE_SAY = (\{[\s\S]*?\n\});/)[1] + ')');
+const vehicles = [...html.slice(html.indexOf('const STAGES')).matchAll(/key: '([a-z]+)'/g)].map((m) => m[1]).slice(0, 14);
+for (const v of vehicles) {
+  check('дві різні пригоди: ' + v, own[v] && new Set(own[v]).size === 2);
+  (own[v] || []).forEach((k) => check('пригода є: ' + k, k === 'jump' || new RegExp('\\n  ' + k + '\\(').test(rides)));
+}
+[...Object.values(said2), 'Полий квіти!', 'Погаси вогонь!', 'Дорога вільна!', 'Сюрприз!'].forEach((k) => check('пригоду озвучено: ' + k, win.VOICE_TAKES[k]));
+
 // --- сторінка ---
 check('системного голосу немає', !/speechSynthesis/.test(html));
 check('новий прогрес окремо від v1', !/'romchyk-(level|ride|learn)'/.test(html) && /'romchyk2-level'/.test(html) && /'romchyk-level'/.test(read('v1/index.html')));
