@@ -114,6 +114,10 @@
     max-height: 84vh; overflow-y: auto;
     box-shadow: 0 12px 30px rgba(0,0,0,.35);
   }
+  #progress-card #opts { margin: 14px 0; gap: 18px; }
+  #progress-card .opt-label { font-size: 17px; color: #2b2d42; text-shadow: none; }
+  #progress-card .switch { background: #ced4da; }
+  #progress-card .switch.on { background: #8ac926; }
   #progress-card h2 { font-size: 22px; margin-bottom: 10px; }
   #progress-card h3 { font-size: 17px; margin: 14px 0 6px; }
   #progress-card .pstats { font-size: 14px; color: #6c757d; margin-bottom: 4px; }
@@ -144,17 +148,17 @@
   <h1>Ромчик: <br>Великі Перегони</h1>
   <div class="emojis">🏎️&nbsp;🏍️&nbsp;🚁&nbsp;🚛&nbsp;🚒&nbsp;🚜&nbsp;🚌&nbsp;🚂&nbsp;🛴&nbsp;🚓&nbsp;🚐&nbsp;✈️&nbsp;🚀</div>
   <button id="playBtn">▶&nbsp;ГРАТИ<span id="playLevel"></span></button>
-  <div id="opts">
-    <div class="opt" id="optNumbers"><span class="opt-label">🔢 Цифри</span><span class="switch" id="swNumbers"></span></div>
-    <div class="opt" id="optLetters"><span class="opt-label">🅰️ Літери</span><span class="switch" id="swLetters"></span></div>
-  </div>
-  <button id="progressBtn">📊 Прогрес навчання</button>
+  <button id="progressBtn">⚙️ Налаштування</button>
   <div class="credit">Для Ромчика з любов'ю ❤️ Шейла 🐺 та Рей 🐶 вже чекають!</div>
 </div>
 
 <div id="progress" hidden>
   <div id="progress-card">
     <h2>📊 Прогрес навчання</h2>
+    <div id="opts">
+      <div class="opt" id="optNumbers"><span class="opt-label">🔢 Цифри</span><span class="switch" id="swNumbers"></span></div>
+      <div class="opt" id="optLetters"><span class="opt-label">🅰️ Літери</span><span class="switch" id="swLetters"></span></div>
+    </div>
     <div id="progress-body"></div>
     <div class="prow">
       <button id="progressReset">Скинути прогрес</button>
@@ -367,7 +371,7 @@ function resize() {
   if (w / scale < 560) scale = w / 560;   // portrait phones: keep world wide enough
   worldW = w / scale;
   worldH = h / scale;
-  groundY = worldH - 80;
+  groundY = worldH - 80 - Math.max(0, worldH - 760) * 0.4;   // tall screens: the road comes up to the middle
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   canvas.style.width = w + 'px';
@@ -661,7 +665,8 @@ const Voice = {
     if (text.includes('{n}')) text = text.replace('{n}', pick(UA.callNames));
     /* clips and the bubble use text without stress marks */
     const clean = text.replace(/́/g, '');
-    if (show) bubble(clean);
+    /* on the road the words are only heard: a bubble would cover the task */
+    if (show && !(game.state === 'play' && game.countT <= 0)) bubble(clean);
     if (muted) return;
     if (this.playing && !force && !queue) return;
     if (force) this.stop();
@@ -1055,7 +1060,7 @@ function updateRun(dt, v) {
 }
 /* A friendly rival rides on the far side of the road: ahead at the start,
  * right answers bring us past it, and the finish is always ours. */
-const RIVAL_AT = [230, 200, 100, -90, -210, -190, 140, 100, -80, -190, -330];
+const RIVAL_AT = [250, 230, 190, -170, -230, -210, 200, 170, -170, -230, -340];
 let rival = null;
 function startRival() {
   const cfg = STAGES[game.stage];
@@ -1064,9 +1069,9 @@ function startRival() {
 }
 function updateRival(dt) {
   if (!rival) return;
-  const to = RIVAL_AT[game.collected] + (game.collected < GOAL && game.tries ? 60 : 0) - (game.turboT > 0 ? 60 : 0) + Math.sin(game.time * 0.9) * 22;
+  const to = RIVAL_AT[game.collected]  + Math.sin(game.time * 0.9) * 22;
   const was = rival.gap;
-  rival.gap += Math.max(-190, Math.min(150, (to - rival.gap) * 1.1)) * dt;
+  rival.gap += Math.max(-300, Math.min(240, (to - rival.gap) * 1.6)) * dt;
   if (was >= -20 && rival.gap < -20 && rival.passed < 2) {
     rival.passed++;
     SFX.combo();
@@ -1076,10 +1081,10 @@ function updateRival(dt) {
 }
 function drawRival() {
   if (!rival) return;
-  const x = homeX() + rival.gap, fly = STAGES[game.stage].fly, k = fly ? 0.55 : 0.68;
+  const x = homeX() + rival.gap, fly = STAGES[game.stage].fly, k = 0.46;
   if (x < -160 || x > worldW + 160) return;
   ctx.save();
-  ctx.translate(x, fly ? groundY - 38 + Math.sin(game.time * 2.2) * 10 : groundY - 13);
+  ctx.translate(x, fly ? groundY - 38 + Math.sin(game.time * 2.2) * 10 : groundY - 15);
   ctx.scale(k, k);
   drawVehicle(rival.key, 0, 0, 0, 1 + Math.sin(game.time * 9) * 0.015, 0, game.time);
   ctx.restore();
@@ -1087,15 +1092,17 @@ function drawRival() {
 function lanes() {
   return STAGES[game.stage].fly ? [groundY - 95, groundY - 270] : [groundY - 54, groundY - 218];
 }
+const LOOK = 3.4;                          // seconds from the edge of the screen to the vehicle
 function spawnPair() {
   const q = ask();
   if (q.kind === 'bonus') { spawnRun(); return; }
   const up = Math.random() < 0.6;           // a bit more often it takes a jump
-  const pair = { q, done: false };
+  /* they float in slowly enough to read both, however narrow the screen is */
+  const pair = { q, done: false, v: (worldW + 60 - homeX()) / LOOK };
   const wrong = q.wrong[game.tries % q.wrong.length];
   lanes().forEach((y, i) => {
     const right = (i === 1) === up;
-    items.push({ x: worldW + 60, y, pair, right, text: right ? q.v : wrong, r: 40, wob: i * 3, color: BALLOON_COLORS[(game.collected + i * 2 + game.tries) % BALLOON_COLORS.length] });
+    items.push({ x: worldW + 60, y, pair, right, text: right ? q.v : wrong, r: 56, wob: i * 3, color: BALLOON_COLORS[(game.collected + i * 2 + game.tries) % BALLOON_COLORS.length] });
   });
 }
 /* a bone, a gift or a lightning bolt: just fun, no star */
@@ -1770,6 +1777,7 @@ function update(dt) {
   /* ready-set-go countdown: world frozen, vehicle can hop in place */
   if (game.countT > 0) {
     game.countT -= dt;
+    game.bannerT = Math.min(game.bannerT - dt, game.countT);       // gone before the first question
     /* let the story finish before 1-2-3; a tap moves on */
     if (game.countT < 3.62 && game.countIdx < 0 && Voice.busy() && game.holdT > 0) { game.holdT -= dt; game.countT = 3.62; }
     /* tell this mission's little story right after the vehicle name */
@@ -1927,7 +1935,7 @@ function update(dt) {
   const px = player.x, py = pyNow;
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
-    it.x -= v * dt;
+    it.x -= (it.pair ? Math.min(v, it.pair.v * (game.slowT > 0 ? 0.7 : 1)) : v) * dt;
     it.wob += dt * 3;
     const dx = px - it.x, dy = py - it.y;
     if (it.pair) {
@@ -3421,8 +3429,8 @@ function drawItems() {
     ctx.beginPath(); ctx.arc(it.x, it.y + fl, it.r - 7, 0, Math.PI * 2); ctx.fill();
     if (gold) { ctx.strokeStyle = '#ffd000'; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(it.x, it.y + fl, it.r + 3 + Math.sin(game.time * 7) * 2, 0, Math.PI * 2); ctx.stroke(); }
     ctx.fillStyle = '#2b2d42';
-    ctx.font = '900 ' + (it.text.length > 1 ? 38 : 46) + 'px system-ui';
-    ctx.fillText(it.text, it.x, it.y + fl + 2);
+    ctx.font = '900 ' + (/^\d\d/.test(it.text) ? 54 : 66) + 'px system-ui';
+    ctx.fillText(it.text, it.x, it.y + fl + 4);
     /* the first races show when to jump */
     const near = it.x - player.x;
     if (level < 2 && game.collected < 3 && it.right && !it.pair.done && it.y < groundY - 150 && near > 60 && near < 270) drawHand(player.x + 10, groundY - 190);
@@ -3469,7 +3477,7 @@ function drawBalloons() {
     ctx.fillStyle = 'rgba(255,255,255,.92)';
     ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#2b2d42';
-    ctx.font = '900 ' + (b.text.length > 1 ? 34 : 42) + 'px system-ui';
+    ctx.font = '900 ' + (/^\d\d/.test(b.text) ? 34 : 42) + 'px system-ui';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(b.text, 0, 1);
     /* golden halo around the right answer */
@@ -3487,8 +3495,10 @@ function drawBalloons() {
 
 /* The question card under the stars: a sum, a word or a row of numbers with
  * blanks, or a crowd to count. */
+/* on a tall screen the card comes down, close to the bubbles or the balloons */
+const cardTop = (y, bubbles) => Math.max(y, groundY - (bubbles ? 500 : 720));
 function askCard(q) {
-  const f = Math.min(1, (worldW - 40) / 620), y0 = 70;
+  const f = Math.min(1, (worldW - 40) / 620), y0 = cardTop(70, !hunt);
   if (q.count) return { f, y0, w: Math.min(10, q.count) * 46 * f + 40, h: Math.ceil(q.count / 10) * 48 * f + 20, bottom: y0 + Math.ceil(q.count / 10) * 48 * f + 20 };
   const slot = q.slots && /\d\d/.test(q.slots.join(' ')) ? 74 : 60;
   const h = q.dots && (q.easy || game.tries || (hunt && hunt.failRec)) ? 116 : 78;   // room for the dots to count
@@ -3556,7 +3566,8 @@ function drawHuntCard() {
  * pulses with a «?», and turns green once the right digit is caught. */
 function seqCards() {
   const f = Math.min(1, worldW / 660);
-  return { f, cw: 86 * f, ch: 104 * f, gap: 14 * f, y0: 86, bottom: 86 + 104 * f };
+  const y0 = cardTop(86, false);
+  return { f, cw: 86 * f, ch: 104 * f, gap: 14 * f, y0, bottom: y0 + 104 * f };
 }
 function drawSeqCards() {
   const { f, cw, ch, gap, y0 } = seqCards();
@@ -3906,7 +3917,7 @@ function drawGiftBox(cx, by, s, shake) {
 }
 
 function drawGiftScene() {
-  const cx = worldW / 2, by = worldH - 105;
+  const cx = worldW / 2, by = groundY - 25;
   const open = game.giftOpenT;
   /* turning rays of light behind the prize */
   ctx.save();
@@ -4058,10 +4069,18 @@ function renderProgress() {
   }
   document.getElementById('progress-body').innerHTML = h;
 }
-document.getElementById('progressBtn').addEventListener('click', () => {
-  renderProgress();
-  progressEl.hidden = false;
+/* only a long press opens it: a child's tap changes nothing */
+const progressBtn = document.getElementById('progressBtn');
+let holdTimer = 0;
+progressBtn.addEventListener('pointerdown', () => {
+  progressBtn.textContent = '⚙️ потримай';
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => { renderProgress(); progressEl.hidden = false; }, 900);
 });
+['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => progressBtn.addEventListener(n, () => {
+  clearTimeout(holdTimer);
+  setTimeout(() => { progressBtn.textContent = '⚙️ Налаштування'; }, 1200);
+}));
 document.getElementById('progressClose').addEventListener('click', () => { progressEl.hidden = true; });
 document.getElementById('progressReset').addEventListener('click', () => {
   if (window.confirm('Скинути весь прогрес навчання?')) { Learn.reset(); renderProgress(); }

@@ -85,7 +85,7 @@
     };
   };
   /* the word is written, the bubbles are pictures: read it */
-  const PIC_LIKE = { '👵': '👩', '🐱': '🦁' };           // too much alike to stand side by side
+  const PIC_LIKE = { '👵': '👩', '🐱': '🦁', '👴': '👨' };           // too much alike to stand side by side
   Quest.read = function (diff, rng, not) {
     const list = pool(Math.min(diff, 4)).concat(Quest.FIRST.slice(0, 3)), w = one(list.filter((x) => x !== not), rng);
     /* later the wrong word starts with the same letter, if there is one */
