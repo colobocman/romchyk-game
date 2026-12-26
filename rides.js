@@ -45,7 +45,7 @@ const Ride = {
     if (kind === 'spray') every(4, 235, () => ({ p: 0 }));
     if (kind === 'post') every(4, 240, (i) => ({ k: i + level }));
     if (kind === 'rings') every(6, 190, (i) => ({ y: groundY - 185 - Math.sin(i * 1.15) * 85 }));
-    if (kind === 'stop') every(3 + (level % 3), 62, (i) => ({ pic: '🐰🐻🐱🐶🦊🐼🐸'.match(/./gu)[(i + level) % 7] }));
+    if (kind === 'stop') every(3 + (level % 3), run.gap = Math.min(62, (worldW - nose() - 62) / (2 + (level % 3))), (i) => ({ pic: '🐰🐻🐱🐶🦊🐼🐸'.match(/./gu)[(i + level) % 7] }));
     if (kind === 'ducks') run.n = 4 + (level % 3);
     if (kind === 'tunnel') {
       run.len = 1250; run.end = x + run.len;
@@ -126,7 +126,7 @@ const Ride = {
   spray(dt) {
     const o = run.list.find((q) => !q.done);
     run.aim = null;
-    if (o && o.x < player.x + 380 && o.x > player.x) {
+    if (o && o.x < Math.min(player.x + 380, worldW - 24) && o.x > player.x) {
       run.v = 0.55;
       run.aim = o;
       o.p += dt * 0.75;
@@ -137,7 +137,7 @@ const Ride = {
 
   /* ---- a bus stop: the animals hop in one by one ---- */
   stop(dt) {
-    const first = run.x - nose() - 70;
+    const first = run.x - nose() - (worldW < 560 ? 34 : 70);
     if (first > 0) { run.v = Math.max(0.22, Math.min(1, first / 220)); return; }
     run.v = 0;
     if (!run.at) { run.at = run.t; SFX.beep(); }
@@ -245,11 +245,11 @@ const RIDE_BACK = {
     for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(x1 + Math.sin(game.time * 23 + i * 2) * 30, y1 + Math.cos(game.time * 19 + i * 3) * 22, 5, 0, 7); ctx.fill(); }
   },
   stop() {
-    const x = run.x - 50;
+    const x = run.x - (worldW < 560 ? 30 : 50);
     ctx.fillStyle = '#495057'; ctx.fillRect(x - 4, groundY - 128, 8, 128);
     ctx.fillStyle = '#1d6fb8'; rr(x - 30, groundY - 172, 60, 52, 12); ctx.fill(); drawEmoji(stageKey() === 'train' ? '🚂' : '🚌', x, groundY - 145, 34);
     for (const o of run.list) {
-      if (!o.done) { drawEmoji(o.pic, o.x, groundY - 32 - Math.abs(Math.sin(game.time * 5 + o.i)) * 9, 56); continue; }
+      if (!o.done) { drawEmoji(o.pic, o.x, groundY - 32 - (run.gap < 44 && o.i % 2 ? 40 : 0) - Math.abs(Math.sin(game.time * 5 + o.i)) * 9, Math.min(56, run.gap + 26)); continue; }
       const k = Math.min(1, o.done / 0.6);
       if (k < 1) drawEmoji(o.pic, o.x0 + (player.x - o.x0) * k, groundY - 40 - Math.sin(k * Math.PI) * 110 - k * 30, 56 * (1 - k * 0.45));
     }
@@ -309,6 +309,70 @@ function drawDuck(i) {
 }
 const drawRideBack = () => { if (run && RIDE_BACK[run.kind]) RIDE_BACK[run.kind](); };
 const drawRideFront = () => { if (run && RIDE_FRONT[run.kind]) RIDE_FRONT[run.kind](); };
+
+/* ---------------- scenery: a far ridge and, on an upright phone, the near roadside ---------------- */
+const mixHex = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.substr(i, 2), 16) * (1 - k) + parseInt(b.substr(i, 2), 16) * k).toString(16).padStart(2, '0')).join('');
+const Scenery = {
+  tiles: {}, W: 520, H: 96,
+  far(cfg, year) {
+    const hills = year ? year.hills : cfg.hills, tall = Math.min(270, groundY * 0.42);
+    ctx.fillStyle = mixHex(hills[0], cfg.sky[1], 0.55);
+    ctx.beginPath(); ctx.moveTo(0, groundY);
+    const s = game.scroll * 0.1;
+    for (let x = 0; x <= worldW + 30; x += 30) { const a = (x + s) / 100; ctx.lineTo(x, groundY - tall * (0.72 + 0.17 * Math.sin(a * 1.1) + 0.11 * Math.sin(a * 2.3 + 1))); }
+    ctx.lineTo(worldW + 30, groundY); ctx.fill();
+  },
+  /* treetops peeping out from behind the big humps */
+  woods(color, parallax, height, width) {
+    if (height < 120 || ['plane', 'rocket'].includes(stageKey())) return;
+    const w2 = width * 2;
+    ctx.fillStyle = mixHex(color, '#1f4a2c', 0.3);
+    ctx.beginPath();
+    for (let x = -((game.scroll * parallax) % w2) - width; x < worldW + width; x += w2) {
+      for (const [d, r] of [[-0.62, 17], [-0.5, 21], [-0.36, 16], [0.42, 15], [0.55, 20], [0.68, 16]]) {
+        const tx = x + height * d, ty = groundY - 12 - height * Math.sqrt(1 - d * d) - r * 0.35;
+        ctx.moveTo(tx + r, ty); ctx.arc(tx, ty, r, 0, 7);
+      }
+    }
+    ctx.fill();
+  },
+  /* one strip of roadside is painted once and then only slides by */
+  tile() {
+    const cfg = STAGES[game.stage], year = cfg.night ? null : season(), key = cfg.key + (year ? year.weather : '') + Math.round(scale * 50);
+    if (this.tiles[key]) return this.tiles[key];
+    const { W, H } = this, k = Math.min(3, scale * Math.min(window.devicePixelRatio || 1, 2)), c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = Math.round(W * k); c.height = Math.round(H * k); g.scale(c.width / W, k);
+    const dot = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+    const wave = (y, up, n, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 10) g.lineTo(x, y - up * Math.abs(Math.sin(x / W * Math.PI * n))); g.lineTo(W, H); g.fill(); };
+    if (cfg.ground === 'sea') { wave(62, 14, 5, '#4fa9d6'); wave(78, 10, 7, '#8fd0ec'); }
+    else if (cfg.ground === 'clouds') { wave(66, 34, 4, '#cfe6f7'); wave(84, 22, 6, '#ffffff'); }
+    else {
+      const grass = year ? year.grass : cfg.night ? '#29452f' : cfg.decor === 'sand' ? '#b9b25f' : '#58b545', dark = mixHex(grass, '#1f4a2c', 0.32), snow = year && year.weather === 'snow';
+      const bush = (x, s) => { for (const [dx, dy, r] of [[-22, 0, 17], [0, -10, 22], [22, 0, 17]]) dot(x + dx * s, 66 + dy * s, r * s, dark); for (const [dx, dy] of [[-16, -8], [6, -20], [20, -5], [-2, 0]]) dot(x + dx * s, 66 + dy * s, 3.6, snow ? '#fff' : cfg.night ? '#d9ed92' : '#ff6b6b'); };
+      if (cfg.decor === 'farm' || cfg.decor === 'trees') {
+        g.fillStyle = cfg.night ? '#6c757d' : '#f8f1e4';
+        for (let x = 190; x < 330; x += 23) { g.beginPath(); g.moveTo(x, 80); g.lineTo(x, 40); g.lineTo(x + 6, 32); g.lineTo(x + 12, 40); g.lineTo(x + 12, 80); g.fill(); }
+        g.fillRect(184, 48, 150, 6); g.fillRect(184, 62, 150, 6);
+      } else bush(255, 0.8);
+      bush(70, 1); bush(430, 1.1);
+      wave(70, 6, 26, dark); wave(74, 5, 20, grass);
+      const petals = cfg.night ? ['#90a4d4', '#b9c6ea'] : snow ? ['#ffffff', '#bfe3f2'] : ['#ff8fab', '#ffd000', '#ffffff', '#b983ff'];
+      [18, 128, 160, 222, 300, 356, 384, 496].forEach((x, i) => {
+        const y = 58 + (i % 3) * 7;
+        g.strokeStyle = dark; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x, 84); g.stroke();
+        for (let p = 0; p < 5; p++) dot(x + Math.cos(p * 1.257) * 6.5, y + Math.sin(p * 1.257) * 6.5, 5, petals[i % petals.length]);
+        dot(x, y, 4, '#ff9500');
+      });
+    }
+    this.tiles = { [key]: c };                         // only the current road stays in memory
+    return c;
+  },
+  near() {
+    if (worldW > 559 || worldH - groundY < 96) return;
+    const c = this.tile(), y = worldH - 92;
+    for (let x = -((game.scroll * 1.3) % this.W); x < worldW; x += this.W) ctx.drawImage(c, x, y, this.W + 0.6, this.H);
+  },
+};
 
 /* ---------------- seasons and weather ---------------- */
 /* The first time round every road has its own look; after that the year goes by. */

@@ -371,11 +371,14 @@ function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = window.innerWidth, h = window.innerHeight;
   scale = h / 540;
-  if (w / scale < 560) scale = w / 560;   // portrait phones: keep world wide enough
+  /* an upright phone looks from closer, so the vehicle and the answers are big;
+   * a squarer screen keeps some height for the cards above the balloons */
+  const least = w < h ? Math.max(420, Math.min(560, 690 * w / h)) : 560;
+  if (w / scale < least) scale = w / least;
   worldW = w / scale;
   worldH = h / scale;
   safeTop = document.getElementById('safe').offsetHeight / scale;
-  groundY = worldH - 80 - Math.max(0, worldH - 760) * 0.4;   // tall screens: the road comes up to the middle
+  groundY = worldH - 80 - Math.max(0, worldH - (w < h ? 640 : 760)) * 0.4;   // tall screens: the road comes up to the middle
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   canvas.style.width = w + 'px';
@@ -994,7 +997,7 @@ window.addEventListener('pointerdown', (e) => {
   if (target) { rideTo(target); return; }
   const cfg = STAGES[game.stage];
   const py = cfg.fly ? player.y : groundY - 50 + player.y;
-  if (dog && Math.hypot(wx - (homeX() - 130), wy - (groundY - 50)) < 85) petDog();
+  if (dog && Math.hypot(wx - dogX(), wy - (groundY - 50)) < 85) petDog();
   else if (Math.hypot(wx - player.x, wy - py) < (cfg.key === 'train' ? 160 : 100)) honk();
   else {
     const sx = worldW * 0.81, sy = cfg.key === 'moto' ? 200 : 120;
@@ -1076,7 +1079,7 @@ function startRival() {
 }
 function updateRival(dt) {
   if (!rival) return;
-  const to = RIVAL_AT[game.collected]  + Math.sin(game.time * 0.9) * 22;
+  const to = RIVAL_AT[game.collected] * Math.min(1, worldW / 560) + Math.sin(game.time * 0.9) * 22;
   const was = rival.gap;
   rival.gap += Math.max(-300, Math.min(240, (to - rival.gap) * 1.6)) * dt;
   if (was >= -20 && rival.gap < -20 && rival.passed < 2) {
@@ -1108,13 +1111,13 @@ function help(q) {
   const say = game.fails === 1 ? [pick(['Подумай ще!', 'Майже! Спробуй ще раз!']), ...again] : [pick(['Давай разом!', 'Я допоможу!']), ...(told.length ? told : again)];
   if (game.fails < 4) Voice.say(say.filter((k) => VOICE_TAKES[k]), { force: true });
 }
-const LOOK = 3.4;                          // seconds from the edge of the screen to the vehicle
+const look = () => (worldW < 560 ? 3.7 : 3.4);                          // seconds from the edge of the screen to the vehicle
 function spawnPair() {
   const q = ask();
   if (q.kind === 'bonus') { if (q.ride === 'jump') spawnRun(); else Ride.start(q.ride); return; }
   const up = Math.random() < 0.6;           // a bit more often it takes a jump
   /* they float in slowly enough to read both, however narrow the screen is */
-  const pair = { q, done: false, v: (worldW + 60 - homeX()) / LOOK };
+  const pair = { q, done: false, v: (worldW + 60 - homeX()) / look() };
   const wrong = q.wrong[game.tries % q.wrong.length];
   const sure = game.fails > 2;             // the third time he cannot miss it
   lanes().forEach((y, i) => {
@@ -1234,12 +1237,13 @@ function huntLayout() {
   const fly = STAGES[game.stage].fly;
   const right = worldW - (worldW > 900 ? 60 : 14);     // keep off a phone notch
   let left = homeX() + 108;
-  const top = (hunt.mode === 'seq' ? seqCards().bottom + 12 : askCard(hunt.q).bottom + 6) + 62;
+  const top = (hunt.mode === 'seq' ? seqCards().bottom + 12 : askCard(hunt.q).bottom + 12) + 62;
   const bottom = Math.max(top, groundY - 114 - 60);
   let r = 60;
   if (right - left < 6 * r + 16) {
-    if (bottom - top >= 136) {
+    if (bottom - top >= 112) {
       /* tall screen: a zigzag of two columns */
+      r = Math.min(r, (bottom - top - 16) / 2);
       left = Math.min(left, right - 4 * r - 24);
       const step = Math.min(140, (bottom - top) / 2);
       return { r, at: [0, 1, 2].map((i) => ({ x: i === 1 ? right - r : left + r, y: bottom - i * step })) };
@@ -1275,7 +1279,8 @@ function balloonAt(x, y) {
   return best;
 }
 
-const homeX = () => ['train', 'truck'].includes(STAGES[game.stage].key) ? Math.min(320, worldW * 0.45) : Math.min(240, worldW * 0.3);
+const homeX = () => ['train', 'truck'].includes(STAGES[game.stage].key) ? Math.min(320, worldW * (worldW < 560 ? 0.5 : 0.45)) : Math.min(240, worldW * (worldW < 560 ? 0.33 : 0.3));
+const dogX = () => Math.max(homeX() - 130, 40);
 
 /* The vehicle goes to the tapped balloon by itself and comes back. Only
  * that balloon can be hit, whatever else lies on the way. */
@@ -2122,11 +2127,12 @@ function drawBackground() {
     for (const b of birds) drawBird(b);
   }
   Weather.drawSky();
+  const year = cfg.night ? null : season();
+  Scenery.far(cfg, year);
   if (cfg.decor === 'balloons') drawAirBalloons();
   if (cfg.decor === 'mountains') drawMountains();
 
-  /* hills: two parallax layers of humps */
-  const year = cfg.night ? null : season();
+  /* hills: two layers of humps in front of the ridge, each at its own speed */
   drawHills(year ? year.hills[0] : cfg.hills[0], 0.25, 150, 320);
   drawHills(year ? year.hills[1] : cfg.hills[1], 0.5, 90, 230);
 
@@ -2392,6 +2398,7 @@ function drawSailboat(x, waterY) {
 }
 
 function drawHills(color, parallax, height, width) {
+  Scenery.woods(color, parallax, height, width);
   ctx.fillStyle = color;
   const w2 = width * 2;
   for (let x = -((game.scroll * parallax) % w2) - width; x < worldW + width; x += w2) {
@@ -3649,7 +3656,7 @@ function drawHuntCard() {
 /* The number track: five big cards front and centre. The blank one
  * pulses with a «?», and turns green once the right digit is caught. */
 function seqCards() {
-  const f = Math.min(1, worldW / 660);
+  const f = Math.min(1, worldW / Math.max(660, hunt.seq.length * 100 + (hunt.q.pic ? 160 : 0)));
   const y0 = cardTop(86, false);
   return { f, cw: 86 * f, ch: 104 * f, gap: 14 * f, y0, bottom: y0 + 104 * f };
 }
@@ -3937,10 +3944,12 @@ function drawCelebration() {
 
   drawFinishGate();
 
-  const cx = worldW / 2;
+  /* a close-up road is too narrow for the whole family: they stand a bit further away */
+  const wide = Math.max(560, worldW), z = worldW / wide, cx = worldW / 2;
+  ctx.save(); ctx.translate(cx, groundY); ctx.scale(z, z); ctx.translate(-cx, -groundY);
   /* Romchyk in the middle; baby Darynka sits and wiggles; one grandma
    * visits each celebration (Galya brings little Tyson along). */
-  const f = Math.min(1, worldW / 700);
+  const f = Math.min(1, wide / 700);
   const galya = game.celebGuest === 0;
   /* the tall grandma stands centre (her head clears the speech bubble);
    * baby Darynka sits to the side where the bubble never covers her */
@@ -3974,9 +3983,10 @@ function drawCelebration() {
   });
 
   const cfg = STAGES[game.stage];
-  const vx = Math.min(90, worldW * 0.1);
+  const vx = cx - wide / 2 + Math.min(90, wide * 0.1);
   const vb = Math.abs(Math.sin(t * 4)) * 10;
   drawVehicle(cfg.key, vx, groundY - vb, groundY - 120 - vb, 1, 0.05, t * 0.3);
+  ctx.restore();
 }
 
 /* x-centre and length of each drawing, so every prize fits and sits centred */
@@ -4074,8 +4084,8 @@ function drawDog() {
   if (!dog) return;
   const fade = Math.min(1, dog.t);
   ctx.globalAlpha = fade;
-  if (dog.breed === 2) drawTyson(homeX() - 120, groundY, game.time);
-  else drawHusky(homeX() - 130, groundY, game.time, dog.breed);
+  if (dog.breed === 2) drawTyson(dogX(), groundY, game.time);
+  else drawHusky(dogX(), groundY, game.time, dog.breed);
   ctx.globalAlpha = 1;
 }
 
@@ -4091,6 +4101,7 @@ function frame(now) {
 
   ctx.clearRect(0, 0, worldW, worldH);
   drawBackground();
+  if (game.state !== 'play') Scenery.near();
   if (game.state === 'celebrate') {
     drawCelebration();
     Party.draw();
@@ -4114,6 +4125,7 @@ function frame(now) {
     drawDog();
     drawPlayer();
     drawRideFront();
+    Scenery.near();
     Weather.draw();
     drawParticles();
     drawFloats();
