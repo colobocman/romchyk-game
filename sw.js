@@ -1,9 +1,9 @@
 /* Offline play. Bump CACHE with every release: the page is served from the
  * cache, so players only see a new version when this file changes. */
-const CACHE = 'rp-v24';
+const CACHE = 'rp-v25';
 /* Voice clips are kept as they are first played, across versions. A clip's
  * name is a hash of its phrase; if clips are ever re-recorded, rename this. */
-const AUDIO = 'rp-leda';
+const AUDIO = 'rp-leda2';
 const FILES = [
   './', './index.html', './stats.js', './voice-list.js', './quest.js', './rides.js', './manifest.json', './icon.svg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',

@@ -755,7 +755,7 @@ const Voice = {
     if (!window.caches || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
     if (navigator.connection && navigator.connection.saveData) return;
     try {
-      const have = new Set((await (await caches.open('rp-leda')).keys()).map((r) => r.url.split('/').pop()));
+      const have = new Set((await (await caches.open('rp-leda2')).keys()).map((r) => r.url.split('/').pop()));
       const todo = Object.entries(window.VOICE_TAKES || {}).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => djb2(k) + '-' + i + '.mp3')).filter((f) => !have.has(f));
       const worker = async () => { while (todo.length && navigator.onLine !== false) await fetch('voice/' + todo.shift(), { priority: 'low' }).then((r) => r.blob()); };
       await Promise.all([worker(), worker()]);
