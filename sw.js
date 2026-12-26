@@ -1,6 +1,6 @@
 /* Offline play. Bump CACHE with every release: the page is served from the
  * cache, so players only see a new version when this file changes. */
-const CACHE = 'rp-v14';
+const CACHE = 'rp-v15';
 /* Voice clips are kept as they are first played, across versions. A clip's
  * name is a hash of its phrase; if clips are ever re-recorded, rename this. */
 const AUDIO = 'rp-leda';
@@ -12,8 +12,8 @@ const FILES = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      /* past the HTTP cache, or old files could end up in the new version */
-      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      /* ask the server about every file: nothing stale gets in, nothing unchanged is downloaded twice */
+      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'no-cache' }))))
       .then(() => self.skipWaiting())
   );
 });
