@@ -44,7 +44,8 @@ drones, and his two huskies. No install, no build, no dependencies — a single
 - Numbers are at most three sets out of ten and rarely go past ten.
 - For each question two bubbles come, one low and one high. Drive under or
   jump up to the right one. A wrong one just bursts and the question returns;
-  after two misses the right one turns gold.
+  the voice asks again; after two misses the right one turns gold and the answer
+  is said aloud, and the third time only the right bubble comes.
 - After five stars three big balloons ask something else. Tapping the right
   one gives a turbo boost.
 - After ten stars a word or a row of numbers with a gap leads to the party.

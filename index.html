@@ -59,7 +59,7 @@
     animation: bob 2s ease-in-out infinite;
     padding: 0 16px;
   }
-  #title .emojis { font-size: clamp(22px, 5.4vw, 44px); animation: bob 2s .3s ease-in-out infinite; }
+  #title .emojis { padding: 0 20px; line-height: 1.35; font-size: clamp(22px, 5.4vw, 44px); animation: bob 2s .3s ease-in-out infinite; }
   @keyframes bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-12px) } }
   #playBtn {
     border: none; cursor: pointer;
@@ -128,7 +128,7 @@
   }
   #progressClose { background: #ffd000; color: #7a3c00; }
   #progressReset { background: #f1f3f5; color: #adb5bd; }
-  #title .credit { color: #fff; font-size: clamp(15px, 3.4vw, 22px); font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,.3); }
+  #title .credit { color: #fff; font-size: clamp(15px, 3.4vw, 22px); font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,.3); padding: 0 24px; }
   /* phones held sideways: everything on the title screen must fit */
   @media (max-height: 480px) and (orientation: landscape) {
     #title { gap: 2vh; }
@@ -146,7 +146,7 @@
 
 <div id="title">
   <h1>Ромчик: <br>Великі Перегони</h1>
-  <div class="emojis">🏎️&nbsp;🏍️&nbsp;🚁&nbsp;🚛&nbsp;🚒&nbsp;🚜&nbsp;🚌&nbsp;🚂&nbsp;🛴&nbsp;🚓&nbsp;🚐&nbsp;✈️&nbsp;🚀</div>
+  <div class="emojis">🏎️ 🏍️ 🚁 🚛 🚒 🚜 🚌 🚂 🛴 🚓 🚐 ✈️ 🚀</div>
   <button id="playBtn">▶&nbsp;ГРАТИ<span id="playLevel"></span></button>
   <button id="progressBtn">⚙️ Налаштування</button>
   <div class="credit">Для Ромчика з любов'ю ❤️ Шейла 🐺 та Рей 🐶 вже чекають!</div>
@@ -839,7 +839,7 @@ const game = {
   sunSpinT: 0,             // sun spins fast after being tapped
   huntCount: 0,            // hunts started this stage (max 1)
   quest: null,             // ten questions of this race
-  tries: 0, misses: 0,     // wrong bubbles: this question / this race
+  tries: 0, fails: 0, misses: 0,     // wrong bubbles: this question / this race
   pairT: 0, asked: false,  // seconds until the bubbles come / the first question was read
   holdT: 0,                // how long 1-2-3 may still wait for the story
   countT: 0, countIdx: -2, // ready-set-go countdown
@@ -1016,9 +1016,9 @@ const THINK = { math: 3.2, letter: 2.2, number: 2.4, read: 2.8, logic: 2.2, bonu
 function nextQuestion(again = false) {
   const q = ask();
   if (!q) return;
-  game.pairT = again ? 1 : THINK[q.kind];
-  if (again) return;
-  game.tries = 0;
+  game.pairT = again ? (game.fails > 1 ? 2 : 1.4) : THINK[q.kind];
+  if (again) { help(q); return; }
+  game.tries = 0; game.fails = 0;
   if (q.say.length) Voice.say(q.say, { queue: true });
   /* while he thinks, something small may pass by */
   if (q.kind === 'bonus') return;
@@ -1092,6 +1092,15 @@ function drawRival() {
 function lanes() {
   return STAGES[game.stage].fly ? [groundY - 95, groundY - 270] : [groundY - 54, groundY - 218];
 }
+/* A wrong bubble or both missed: the question is asked again, then the answer
+ * is told, and from the third time on only the right bubble comes. */
+function help(q) {
+  game.fails++;
+  const told = q.kind === 'letter' ? ['Це буква', q.v] : q.word ? wordClip(q.word) : voiced(q.v);
+  const again = q.say.length ? q.say : q.word ? wordClip(q.word) : [];
+  const say = game.fails === 1 ? [pick(['Подумай ще!', 'Майже! Спробуй ще раз!']), ...again] : [pick(['Давай разом!', 'Я допоможу!']), ...(told.length ? told : again)];
+  if (game.fails < 4) Voice.say(say.filter((k) => VOICE_TAKES[k]), { force: true });
+}
 const LOOK = 3.4;                          // seconds from the edge of the screen to the vehicle
 function spawnPair() {
   const q = ask();
@@ -1100,8 +1109,10 @@ function spawnPair() {
   /* they float in slowly enough to read both, however narrow the screen is */
   const pair = { q, done: false, v: (worldW + 60 - homeX()) / LOOK };
   const wrong = q.wrong[game.tries % q.wrong.length];
+  const sure = game.fails > 2;             // the third time he cannot miss it
   lanes().forEach((y, i) => {
-    const right = (i === 1) === up;
+    if (sure && i) return;
+    const right = sure || (i === 1) === up;
     items.push({ x: worldW + 60, y, pair, right, text: right ? q.v : wrong, r: 56, wob: i * 3, color: BALLOON_COLORS[(game.collected + i * 2 + game.tries) % BALLOON_COLORS.length] });
   });
 }
@@ -1712,7 +1723,7 @@ function startStage(countT) {
   game.bannerT = 2.2;
   game.bannerText = 'Рівень ' + (level + 1) + ': ' + cfg.name;
   game.comboCount = 0; game.trailT = 0; game.turboT = 0;
-  game.stageT = 0; game.huntCount = 0; game.misses = 0; game.tries = 0; game.asked = false;
+  game.stageT = 0; game.huntCount = 0; game.misses = 0; game.tries = 0; game.fails = 0; game.asked = false;
   game.quest = Quest.create(level, Learn.diff, { ...settings, words: Learn.words });
   game.countT = countT; game.countIdx = -2; game.holdT = 5;
   startRival();
@@ -1937,6 +1948,7 @@ function update(dt) {
     const it = items[i];
     it.x -= (it.pair ? Math.min(v, it.pair.v * (game.slowT > 0 ? 0.7 : 1)) : v) * dt;
     it.wob += dt * 3;
+    if (it.pair && game.fails > 2 && STAGES[game.stage].fly && !it.pair.done) it.y += (py - it.y) * Math.min(1, dt * 4);
     const dx = px - it.x, dy = py - it.y;
     if (it.pair) {
       /* no magnet here: which bubble to touch is the whole point */
@@ -3422,7 +3434,7 @@ function drawItems() {
       continue;
     }
     /* after two misses, or once the wrong one has burst, the right one is gold */
-    const gold = it.right && (it.pair.done || game.tries > 1);
+    const gold = it.right && (it.pair.done || game.fails > 1);
     ctx.fillStyle = it.color;
     ctx.beginPath(); ctx.arc(it.x, it.y + fl, it.r, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.94)';
