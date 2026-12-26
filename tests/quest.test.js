@@ -11,9 +11,9 @@ const value = (x) => x.split('+').reduce((a, y) => a + y.split('−').reduce((m,
 function question(q, where) {
   const want = q.kind === 'bonus' ? 0 : 2;
   check(where + ': хибні відповіді інші й різні ' + q.v + '/' + q.wrong, q.wrong.length === want && new Set([q.v, ...q.wrong]).size === want + 1);
-  if (/^\d+$/.test(q.v)) check(where + ': лише до 20', [q.v, ...q.wrong].every((v) => +v >= 1 && +v <= 20));
+  if (/^\d+$/.test(q.v)) check(where + ': лише до 10', [q.v, ...q.wrong].concat(q.slots || []).filter((v) => /\d/.test(v)).every((v) => +v >= 1 && +v <= 10));
   if (q.word) {
-    check(where + ': коротке слово ' + q.word[0], q.word[0].length <= 4 || q.word[0] === 'РОМЧИК' || Quest.LONG.includes(q.word));
+    check(where + ': коротке слово ' + q.word[0], (q.word[0].length > 2 && q.word[0].length <= 4) || q.word[0] === 'РОМЧИК');
     if (q.kind === 'letter') check(where + ': слово', q.word[0][q.now] === q.v && q.wrong.every((c) => !q.word[0].includes(c)));
     if (q.kind === 'letter') check(where + ': І та И не поруч', !(q.word[0].includes('І') && q.wrong.includes('И')) && !(q.word[0].includes('И') && q.wrong.includes('І')));
     if (q.kind === 'read') check(where + ': картинка до слова', q.word[1] === q.v);
@@ -62,7 +62,8 @@ for (let diff = 0; diff <= Quest.TOP; diff++) for (let level = 0; level < 160; l
   check('в одній гонці немає двох однакових запитань: ' + twice, !twice);
   check('слово не повертається раніше, ніж через вісім: ' + soon, !soon);
 }
-check('числа понад десять рідкісні: ' + big + ' із ' + all, big > 0 && big < all * 0.02);
+check('чисел понад десять немає', big === 0);
+check('перші слова: тато, мама, баба, Ромчик', Quest.FIRST.map((w) => w[0]).join() === 'ТАТО,МАМА,БАБА,РОМЧИК');
 check('чисел менше третини', [Quest.RACES, Quest.LATER].every((r) => r.flat().filter((k) => ['sums', 'steps', 'mix', 'more'].includes(k)).length < r.length * 2 / 3));
 for (let l = 0; l < 10; l++) {
   check('вимкнено цифри', [...Quest.create(l, 3, { numbers: false }).list, Quest.quiz(l, 2, { numbers: false }), Quest.gate(l, 2, { numbers: false })].every((q) => q.kind !== 'math' && q.kind !== 'number'));
@@ -71,7 +72,7 @@ for (let l = 0; l < 10; l++) {
 
 // --- голос ---
 for (let i = 1; i <= 10; i++) keys.add(i + '!');
-[...Quest.FIRST, ...Quest.WORDS, ...Quest.LONG].forEach((w) => { if (Quest.wordKey(w)) keys.add(Quest.wordKey(w)); [...w[0]].forEach((c) => keys.add(c)); });
+[...Quest.FIRST, ...Quest.WORDS].forEach((w) => { if (Quest.wordKey(w)) keys.add(Quest.wordKey(w)); [...w[0]].forEach((c) => keys.add(c)); });
 const said = html.slice(html.indexOf('function startHunt'));
 for (const m of said.matchAll(/'([А-ЯІЇЄҐ][а-яіїєґ][^'<]*[!?])'\]/g)) keys.add(m[1]);
 const silent = [...keys].filter((k) => !win.VOICE_TAKES[k]);

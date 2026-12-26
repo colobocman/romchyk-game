@@ -8,13 +8,11 @@
 
   /* Short words a child knows. Word, picture, recording: «Слово!» unless the third field
    * says otherwise. No recording yet — the word stays silent, its letters do not. */
-  Quest.FIRST = [['МАМА', '👩'], ['ТАТО', '👨'], ['БАБА', '👵'], ['РОМЧИК', '👦', '']];
+  Quest.FIRST = [['ТАТО', '👨'], ['МАМА', '👩'], ['БАБА', '👵'], ['РОМЧИК', '👦', '']];
   Quest.WORDS = [
     ['КІТ', '🐱'], ['ДІМ', '🏠'], ['ЛЕВ', '🦁'], ['СИР', '🧀'], ['ПЕС', '🐶'], ['НІС', '👃'], ['ЛИС', '🦊'], ['КИТ', '🐳'], ['ДІД', '👴'], ['ОКО', '👁️'],
     ['СОВА', '🦉'], ['ВОДА', '💧'], ['ВОВК', '🐺'], ['СЛОН', '🐘'], ['ЗИМА', '❄️'], ['МОРЕ', '🌊', 'Море'], ['ДЖИП', '🚙', 'Джип'], ['РИБА', '🐟'], ['КОЗА', '🐐'], ['РУКА', '✋'],
   ];
-  /* only at the very top, and only the easy ones */
-  Quest.LONG = [['КОТИК', '🐱', 'Котик'], ['ПЕСИК', '🐶', 'Песик'], ['ЛІТАК', '✈️'], ['ЛИМОН', '🍋'], ['КАВУН', '🍉']];
   Quest.wordKey = (w) => (w[2] === undefined ? w[0][0] + w[0].slice(1).toLowerCase() + '!' : w[2]);
   const sayWord = (w) => (Quest.wordKey(w) ? [Quest.wordKey(w)] : []);
 
@@ -37,10 +35,10 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   }
-  /* the neighbours of a number, never beyond the ten unless it is there itself */
+  /* the neighbours of a number, never beyond the ten */
   function near(v, count, rng) {
-    const top = v > 10 ? 20 : 10, list = shuffled([v + 1, v - 1], rng).concat(shuffled([v + 2, v - 2, v + 3], rng));
-    return list.filter((x) => x >= 1 && x <= top).slice(0, count).map(String);
+    const list = shuffled([v + 1, v - 1], rng).concat(shuffled([v + 2, v - 2, v + 3], rng));
+    return list.filter((x) => x >= 1 && x <= 10).slice(0, count).map(String);
   }
   const POPULAR = 'ОАМТНРСІКЛПЕВИДУ'.split('');
   /* І and И never stand side by side: КІТ and КИТ are both real words */
@@ -86,7 +84,7 @@
   };
 
   /* ---- words ---- */
-  const pool = (diff) => (diff < 2 ? Quest.WORDS.slice(0, 10) : diff < Quest.TOP ? Quest.WORDS : Quest.WORDS.concat(Quest.LONG));
+  const pool = (diff) => (diff < 2 ? Quest.WORDS.slice(0, 10) : Quest.WORDS);
   /* the first words go in their own order, whatever the difficulty */
   const wordAt = (nth, diff, rng, not, where) => met(Quest.FIRST[nth] || one(unseen(pool(diff).concat(Quest.FIRST).filter((w) => w !== not), where), rng), where);
   function spell(w, rng) {
@@ -107,7 +105,7 @@
   /* the word is written, the bubbles are pictures: read it */
   const PIC_LIKE = { '👵': '👩', '🐱': '🦁', '👴': '👨' };           // too much alike to stand side by side
   Quest.read = function (diff, rng, not) {
-    const list = pool(Math.min(diff, 4)).concat(Quest.FIRST.slice(0, 3)), w = met(one(unseen(list.filter((x) => x !== not), 'seen'), rng), 'seen');
+    const list = pool(diff).concat(Quest.FIRST.slice(0, 3)), w = met(one(unseen(list.filter((x) => x !== not), 'seen'), rng), 'seen');
     /* later the wrong word starts with the same letter, if there is one */
     const alike = (x) => PIC_LIKE[x[1]] === w[1] || PIC_LIKE[w[1]] === x[1];
     const rest = shuffled(list.filter((x) => x !== w && !alike(x)), rng);
@@ -136,15 +134,15 @@
     }));
   };
 
-  /* ---- rows of numbers: up to ten, now and then up to twenty ---- */
+  /* ---- rows of numbers up to ten ---- */
   const STEPS = Quest.STEPS = [[1], [1, -1], [1, -1, 2], [-1, 2, -2], [2, -2, -1], [2, -2, -1]];
-  Quest.chain = function (diff, rng, far) {
+  Quest.chain = function (diff, rng) {
     const step = one(STEPS[diff], rng), span = Math.abs(step) * 4;
-    const low = far ? int(7, 20 - span, rng) : int(1, 10 - span, rng), first = step > 0 ? low : low + span;
+    const low = int(1, 10 - span, rng), first = step > 0 ? low : low + span;
     return { step, list: Array.from({ length: 5 }, (_, i) => first + step * i) };
   };
-  function rowOf(diff, rng, far) {
-    const c = fresh(() => Quest.chain(diff, rng, far), (x) => x.list.join());
+  function rowOf(diff, rng) {
+    const c = fresh(() => Quest.chain(diff, rng), (x) => x.list.join());
     return [3, 4].map((now) => ({
       kind: 'number', v: String(c.list[now]), wrong: near(c.list[now], 2, rng), say: now === 3 ? ['Яка цифра йде далі?'] : [], step: c.step, end: now === 4,
       slots: c.list.map((x, i) => (i < now ? String(x) : '')), now,
@@ -174,7 +172,7 @@
   };
   /* only the picture is there: which letter does its name begin with */
   Quest.first = function (diff, rng) {
-    const w = met(one(unseen(pool(Math.min(diff, 4)).concat(Quest.FIRST).filter((x) => Quest.wordKey(x)), 'seen'), rng), 'seen');
+    const w = met(one(unseen(pool(diff).concat(Quest.FIRST).filter((x) => Quest.wordKey(x)), 'seen'), rng), 'seen');
     return { kind: 'letter', v: w[0][0], wrong: others(w[0], 2, rng), say: [...sayWord(w), 'Яка перша літера?'], after: sayWord(w), word: w, pic: w[1], slots: [''], now: 0, end: false };
   };
   /* a mixed crowd: count only the ones shown below it */
@@ -205,7 +203,7 @@
     read(diff, rng) { const a = []; while (a.length < 4) { const q = Quest.read(diff, rng); if (!a.some((x) => x.word === q.word)) a.push(q); } return a; },
     match(diff, rng) { return [0, 1, 2, 3].map(() => riddle(diff, rng)); },
     pattern(diff, rng) { const a = Quest.pattern(diff, rng); return a.concat(Quest.pattern(diff, rng, a[0].set)); },
-    steps(diff, rng) { return rowOf(diff, rng, false).concat(rowOf(diff, rng, diff > 3 && rng() < 0.4)); },
+    steps(diff, rng) { return rowOf(diff, rng).concat(rowOf(diff, rng)); },
     sums(diff, rng) { return [0, 1, 2, 3].map(() => fresh(() => Quest.sum(diff, rng), (q) => q.text)); },
     sound: four(Quest.sound, (q) => q.text),
     fits: four(Quest.fits, (q) => q.v),
