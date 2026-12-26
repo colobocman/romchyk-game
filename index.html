@@ -1177,6 +1177,7 @@ const Learn = {
     } catch (e) { return {}; }
   })(),
   save() {
+    this.data.recent = Quest.recent;                    // words met lately do not come back at once
     try { localStorage.setItem('romchyk2-learn', JSON.stringify(this.data)); }
     catch (e) { /* private mode */ }
   },
@@ -1212,12 +1213,17 @@ const Learn = {
     this.save();
   },
   reset() {
+    Quest.recent = { spell: [], seen: [] };
     this.data = {};
     this.save();
   },
 };
 /* aloud: letters and numbers up to ten; bigger ones he reads himself */
 const voiced = (v) => (/^\d+$/.test(v) ? (Number(v) <= 10 ? [v + '!'] : []) : /^[А-ЯІЇЄҐ]$/.test(v) ? [v] : []);
+['spell', 'seen'].forEach((k) => {
+  const had = (Learn.data.recent || {})[k];
+  if (Array.isArray(had)) Quest.recent[k] = had.filter((w) => typeof w === 'string').slice(-8);
+});
 const wordClip = (w) => (Quest.wordKey(w) ? [Quest.wordKey(w)] : []);
 
 /* Where the balloons stop: beside the vehicle, below the banner and the

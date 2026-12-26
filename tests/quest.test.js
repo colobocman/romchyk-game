@@ -39,6 +39,25 @@ for (let diff = 0; diff <= Quest.TOP; diff++) for (let level = 0; level < 160; l
   const g = Quest.gate(level, diff, { words }); question(g, w + ' фініш');
   check(w + ': фінішний ряд', String(g.seq[g.slot]) === g.v && (g.word || (g.seq.length === 5 && g.seq.every((v, i) => v >= 1 && v <= 10 && (!i || v - g.seq[i - 1] === g.step)))));
 }
+// --- не повторюємось ---
+{
+  let twice = 0, soon = 0;
+  for (let diff = 0; diff <= Quest.TOP; diff++) {
+    const spelled = [];
+    Quest.recent = { spell: [], seen: [] };
+    for (let level = 0; level < 120; level++) {
+      const z = Quest.create(level, diff, { words: spelled.length }), quiz = Quest.quiz(level, diff, {}), g = Quest.gate(level, diff, {});
+      const ids = z.list.concat(quiz).map((q) => q.text || (q.step && q.slots.filter(Boolean).length === 3 ? q.slots.join() : q.kind === 'logic' && !q.period ? q.pic : '')).filter(Boolean);
+      if (new Set(ids).size < ids.length) twice++;
+      if (g.step && z.list.some((q) => q.step && q.end && q.slots.concat().fill(q.v, 4).join() === g.seq.join())) twice++;
+      z.list.filter((q) => q.kind === 'letter' && q.end).forEach((q) => { if (spelled.slice(-8).includes(q.word[0])) soon++; spelled.push(q.word[0]); });
+      const reads = z.list.filter((q) => q.kind === 'read').map((q) => q.word[0]);
+      if (new Set(reads).size < reads.length) soon++;
+    }
+  }
+  check('в одній гонці немає двох однакових запитань: ' + twice, !twice);
+  check('слово не повертається раніше, ніж через вісім: ' + soon, !soon);
+}
 check('числа понад десять рідкісні: ' + big + ' із ' + all, big > 0 && big < all * 0.02);
 check('чисел менше третини', Quest.RACES.flat().filter((k) => k === 'sums' || k === 'steps').length <= 3);
 for (let l = 0; l < 10; l++) {

@@ -45,9 +45,28 @@
   const POPULAR = 'ОАМТНРСІКЛПЕВИДУ'.split('');
   const others = (word, count, rng) => shuffled(POPULAR.filter((c) => !word.includes(c)), rng).slice(0, count);
 
+  /* No question comes twice in a race: sums, rows of numbers and riddles asked so far. */
+  const asked = new Set();
+  function fresh(make, id) {
+    let q = make();
+    for (let i = 0; i < 60 && asked.has(id(q)); i++) q = make();
+    asked.add(id(q));
+    return q;
+  }
+  /* Words met lately wait their turn: the last eight that were spelled, the last six of any other use.
+   * The page keeps this between visits. */
+  Quest.recent = { spell: [], seen: [] };
+  const unseen = (list, where) => { const rest = list.filter((w) => !Quest.recent[where].includes(w[0])); return rest.length ? rest : list; };
+  function met(w, where) {
+    const r = Quest.recent, add = (k, max) => { r[k] = r[k].filter((x) => x !== w[0]).concat(w[0]).slice(-max); };
+    if (where === 'spell') add('spell', 8);
+    add('seen', 6);
+    return w;
+  }
+
   /* ---- sums: two numbers within ten first, then three ---- */
   const SUMS = [['plus5'], ['plus', 'plus5', 'minus5'], ['plus', 'minus'], ['plus', 'minus', 'plus3'], ['plus3', 'minus', 'gap'], ['plus3', 'minus3', 'gap']];
-  Quest.sum = function (diff, rng, not) {
+  Quest.sum = function (diff, rng) {
     for (;;) {
       const kind = one(SUMS[diff], rng);
       let part, sign = '+', v;
@@ -60,7 +79,6 @@
       if (v < 1) continue;
       let text = part.join(' ' + sign + ' ') + ' = ?', say = ['Скільки буде', ...part.map((n, i) => (i === part.length - 1 ? n + '?' : n + (sign === '+' ? ' плюс' : ' мінус')))];
       if (kind === 'gap') { text = part[0] + ' + ? = ' + v; v = part[1]; say = ['Ой! Цифра загубилась! Яка це цифра?']; }
-      if (text === not) continue;
       return { kind: 'math', v: String(v), wrong: near(v, 2, rng), say, text, done: text.replace('?', v), dots: kind === 'gap' ? null : { part, sign }, easy: diff < 2 };
     }
   };
@@ -68,7 +86,7 @@
   /* ---- words ---- */
   const pool = (diff) => (diff < 2 ? Quest.WORDS.slice(0, 10) : diff < Quest.TOP ? Quest.WORDS : Quest.WORDS.concat(Quest.LONG));
   /* the first words go in their own order, whatever the difficulty */
-  const wordAt = (nth, diff, rng, not) => Quest.FIRST[nth] || one(pool(diff).concat(Quest.FIRST).filter((w) => w !== not && w[0].length > 2), rng);
+  const wordAt = (nth, diff, rng, not, where) => met(Quest.FIRST[nth] || one(unseen(pool(diff).concat(Quest.FIRST).filter((w) => w !== not), where), rng), where);
   function spell(w, rng) {
     const all = w[0].split(''), given = Math.max(0, all.length - 4);
     return all.slice(given).map((v, i) => ({
@@ -78,7 +96,7 @@
   }
   /* a picture and its word with one letter gone */
   Quest.missing = function (diff, rng, not, nth) {
-    const w = wordAt(nth, diff, rng, not), at = diff ? int(0, w[0].length - 1, rng) : 0, v = w[0][at];
+    const w = wordAt(nth, diff, rng, not, 'seen'), at = diff ? int(0, w[0].length - 1, rng) : 0, v = w[0][at];
     return {
       kind: 'letter', v, wrong: others(w[0], 2, rng), say: [at ? 'Склади слово!' : 'Яка перша літера?'], word: w, end: true,
       pic: w[1], slots: w[0].split('').map((c, i) => (i === at ? '' : c)), now: at,
@@ -87,7 +105,7 @@
   /* the word is written, the bubbles are pictures: read it */
   const PIC_LIKE = { '👵': '👩', '🐱': '🦁', '👴': '👨' };           // too much alike to stand side by side
   Quest.read = function (diff, rng, not) {
-    const list = pool(Math.min(diff, 4)).concat(Quest.FIRST.slice(0, 3)), w = one(list.filter((x) => x !== not), rng);
+    const list = pool(Math.min(diff, 4)).concat(Quest.FIRST.slice(0, 3)), w = met(one(unseen(list.filter((x) => x !== not), 'seen'), rng), 'seen');
     /* later the wrong word starts with the same letter, if there is one */
     const alike = (x) => PIC_LIKE[x[1]] === w[1] || PIC_LIKE[w[1]] === x[1];
     const rest = shuffled(list.filter((x) => x !== w && !alike(x)), rng);
@@ -124,25 +142,27 @@
     return { step, list: Array.from({ length: 5 }, (_, i) => first + step * i) };
   };
   function rowOf(diff, rng, far) {
-    const c = Quest.chain(diff, rng, far);
+    const c = fresh(() => Quest.chain(diff, rng, far), (x) => x.list.join());
     return [3, 4].map((now) => ({
       kind: 'number', v: String(c.list[now]), wrong: near(c.list[now], 2, rng), say: now === 3 ? ['Яка цифра йде далі?'] : [], step: c.step, end: now === 4,
       slots: c.list.map((x, i) => (i < now ? String(x) : '')), now,
     }));
   }
 
+  const riddle = (diff, rng) => fresh(() => Quest.match(diff, rng), (q) => q.pic);
+
   /* four questions of one kind */
   const SETS = {
     word(diff, rng, opts) {
-      const w = wordAt(opts.words || 0, diff, rng), list = spell(w, rng);
+      const w = wordAt(opts.words || 0, diff, rng, null, 'spell'), list = spell(w, rng);
       if (list.length < 4) list.push(Quest.read(diff, rng, w));
       return list;
     },
     read(diff, rng) { const a = []; while (a.length < 4) { const q = Quest.read(diff, rng); if (!a.some((x) => x.word === q.word)) a.push(q); } return a; },
-    match(diff, rng) { const a = []; while (a.length < 4) { const q = Quest.match(diff, rng); if (!a.some((x) => x.pic === q.pic)) a.push(q); } return a; },
+    match(diff, rng) { return [0, 1, 2, 3].map(() => riddle(diff, rng)); },
     pattern(diff, rng) { const a = Quest.pattern(diff, rng); return a.concat(Quest.pattern(diff, rng, a[0].set)); },
     steps(diff, rng) { return rowOf(diff, rng, false).concat(rowOf(diff, rng, diff > 3 && rng() < 0.4)); },
-    sums(diff, rng) { const a = []; while (a.length < 4) a.push(Quest.sum(diff, rng, a.length ? a[a.length - 1].text : '')); return a; },
+    sums(diff, rng) { return [0, 1, 2, 3].map(() => fresh(() => Quest.sum(diff, rng), (q) => q.text)); },
   };
   const NUMBERS = ['steps', 'sums'], LETTERS = ['word', 'read'];
   /* Numbers take three sets out of ten. Five races, fourteen vehicles: they never fall in step. */
@@ -151,6 +171,7 @@
   /* opts: numbers and letters switched off (false), words — how many words were spelled so far */
   Quest.create = function (level, diff, opts, rng) {
     rng = rng || Math.random;
+    asked.clear();
     const spare = ['match', 'pattern'];
     const sets = Quest.RACES[level % Quest.RACES.length].map((k, i) => ((opts.numbers === false && NUMBERS.includes(k)) || (opts.letters === false && LETTERS.includes(k)) ? spare[(i + level) % 2] : k));
     const list = [];
@@ -163,7 +184,7 @@
     rng = rng || Math.random;
     const kinds = [opts.letters !== false && 'letter', opts.numbers !== false && 'count', opts.letters !== false && 'letter', 'match'].filter(Boolean), kind = kinds[level % kinds.length];
     if (kind === 'letter') return Quest.missing(diff, rng);
-    if (kind === 'match') return Quest.match(diff, rng);
+    if (kind === 'match') return riddle(diff, rng);
     const n = int(3 + Math.min(3, diff), 6 + Math.min(4, diff), rng);
     return { kind: 'number', v: String(n), wrong: near(n, 2, rng), say: ['Порахуй і знайди цифру!'], count: n, pic: one(['🍎', '⚽', '🎈', '🚗', '🐟'], rng) };
   };
@@ -176,7 +197,7 @@
       const q = Quest.missing(Math.max(1, diff), rng, null, (opts.words || 0) < 2 ? opts.words || 0 : undefined);
       return Object.assign(q, { seq: q.word[0].split(''), slot: q.now });
     }
-    const c = Quest.chain(diff, rng), slot = int(1, 4, rng), v = c.list[slot];
+    const c = fresh(() => Quest.chain(diff, rng), (x) => x.list.join()), slot = int(1, 4, rng), v = c.list[slot];
     return { kind: 'number', seq: c.list, slot, v: String(v), wrong: near(v, 2, rng), step: c.step, say: [slot === 4 ? 'Яка цифра йде далі?' : 'Ой! Цифра загубилась! Яка це цифра?'] };
   };
 
