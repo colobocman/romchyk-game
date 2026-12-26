@@ -170,6 +170,7 @@
 <script src="stats.js" data-game="romchyk-game"></script>
 <script src="voice-list.js"></script>
 <script src="quest.js"></script>
+<script src="rides.js"></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -903,7 +904,7 @@ let puddleTimer = 8, flybyTimer = 12, meteorTimer = 5;
 function press() {
   if (game.state === 'gift') { tapGift(); return; }
   if (game.state === 'celebrate') { firework(); return; }
-  if (game.state !== 'play' || trip) return;
+  if (game.state !== 'play' || trip || Ride.tap()) return;
   if (game.countT > 0 && game.countT <= 3.7 && game.countIdx < 0) { game.holdT = 0; Voice.stop(); }
   if (STAGES[game.stage].fly) {
     player.vy = -520;
@@ -982,7 +983,8 @@ window.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const wx = e.clientX / scale, wy = e.clientY / scale;
   if (game.state === 'gift') { tapGift(wx, wy); return; }
-  if (game.state === 'celebrate') { firework(wx, wy); return; }
+  if (game.state === 'celebrate') { if (!Party.tap(wx, wy)) firework(wx, wy); return; }
+  if (game.state === 'play' && tapGuest(wx, wy)) return;
   /* a tapped balloon is an answer, any other tap is just play */
   const target = balloonAt(wx, wy);
   if (target) { rideTo(target); return; }
@@ -1019,6 +1021,7 @@ function nextQuestion(again = false) {
   game.pairT = again ? (game.fails > 1 ? 2 : 1.4) : THINK[q.kind];
   if (again) { help(q); return; }
   game.tries = 0; game.fails = 0;
+  if (q.kind === 'bonus') { q.ride = Ride.kind(game.collected > 5 ? 1 : 0); q.say = [Ride.say(q.ride)].filter((k) => VOICE_TAKES[k]); }
   if (q.say.length) Voice.say(q.say, { queue: true });
   /* while he thinks, something small may pass by */
   if (q.kind === 'bonus') return;
@@ -1104,7 +1107,7 @@ function help(q) {
 const LOOK = 3.4;                          // seconds from the edge of the screen to the vehicle
 function spawnPair() {
   const q = ask();
-  if (q.kind === 'bonus') { spawnRun(); return; }
+  if (q.kind === 'bonus') { if (q.ride === 'jump') spawnRun(); else Ride.start(q.ride); return; }
   const up = Math.random() < 0.6;           // a bit more often it takes a jump
   /* they float in slowly enough to read both, however narrow the screen is */
   const pair = { q, done: false, v: (worldW + 60 - homeX()) / LOOK };
@@ -1599,6 +1602,9 @@ function startCelebration() {
   finishLevel();
   Learn.raceDone(game.misses);
   /* intro + ten stars light up + warm praise, with fireworks all along */
+  Party.start();
+  guest = null;
+  game.partyT = 0;
   game.celebT = 6;
   game.celebFwT = 1.2;
   game.celebCount = 0;
@@ -1727,7 +1733,9 @@ function startStage(countT) {
   game.stageT = 0; game.huntCount = 0; game.misses = 0; game.tries = 0; game.fails = 0; game.asked = false;
   game.quest = Quest.create(level, Learn.diff, { ...settings, words: Learn.words });
   game.countT = countT; game.countIdx = -2; game.holdT = 5;
+  game.lap = Math.floor(level / STAGES.length);
   startRival();
+  guest = null; game.guestDone = false;
   game.story = pick(STORIES[cfg.key]);
   game.storySaid = false;
   /* fetch the story while the vehicle introduces itself */
@@ -1750,6 +1758,8 @@ function update(dt) {
   game.time += dt;
   if (game.state === 'celebrate') {
     game.celebT -= dt;
+    game.partyT += dt;
+    Party.update(dt);
     /* the ten stars light up one by one */
     if (game.celebCount < GOAL) {
       game.celebStepT -= dt;
@@ -1772,7 +1782,7 @@ function update(dt) {
     /* fireworks pop during the whole celebration */
     game.celebFwT -= dt;
     if (game.celebFwT <= 0) {
-      game.celebFwT = 0.9 + Math.random() * 0.6;
+      game.celebFwT = (Party.kind ? 2.2 : 0.9) + Math.random() * 0.6;
       firework();
     }
     updateParticles(dt);
@@ -1835,7 +1845,7 @@ function update(dt) {
   if (game.turboT > 0) game.turboT -= dt;
   const turboMul = game.turboT > 0 ? 1.55 : 1;
   /* gets a little faster with every star — more dynamic toward the goal */
-  const v = game.speed * speedMul * turboMul * (1 + game.collected * 0.015);
+  const v = game.speed * speedMul * turboMul * (1 + game.collected * 0.015) * Ride.speed();
   game.scroll += v * dt;
   if (game.gateX > -200) game.gateX -= v * dt;
   /* turbo wind streaks across the screen */
@@ -1861,7 +1871,8 @@ function update(dt) {
   if (trip) updateTrip(dt, cfg.fly);
   else {
     player.x = homeX();
-    if (cfg.fly) flyPhysics(dt);
+    if (Ride.locked()) { /* carried along by the adventure */ }
+    else if (cfg.fly) flyPhysics(dt);
     else if (!player.onGround) {
       player.vy += 2800 * dt;
       player.y += player.vy * dt;
@@ -1921,7 +1932,8 @@ function update(dt) {
 
   /* the first question right after the start, the next ones after an answer */
   if (!game.asked) { game.asked = true; nextQuestion(); }
-  if (run) updateRun(dt, v);
+  updateGuest(dt, v);
+  if (run) { if (run.kind) Ride.update(dt, v); else updateRun(dt, v); }
   else if (!hunt && !game.mathGate && !items.some((it) => it.pair && !it.pair.done)) {
     if (game.pairT <= 0) spawnPair();
     game.pairT -= dt;
@@ -2097,12 +2109,14 @@ function drawBackground() {
     }
     for (const b of birds) drawBird(b);
   }
+  Weather.drawSky();
   if (cfg.decor === 'balloons') drawAirBalloons();
   if (cfg.decor === 'mountains') drawMountains();
 
   /* hills: two parallax layers of humps */
-  drawHills(cfg.hills[0], 0.25, 150, 320);
-  drawHills(cfg.hills[1], 0.5, 90, 230);
+  const year = cfg.night ? null : season();
+  drawHills(year ? year.hills[0] : cfg.hills[0], 0.25, 150, 320);
+  drawHills(year ? year.hills[1] : cfg.hills[1], 0.5, 90, 230);
 
   drawGround(cfg);
 
@@ -2142,7 +2156,7 @@ function drawBackground() {
 
 function drawGround(cfg) {
   if (cfg.ground === 'road') {
-    ctx.fillStyle = cfg.night ? '#3c5141' : '#6cc757';
+    ctx.fillStyle = cfg.night ? '#3c5141' : season() ? season().grass : '#6cc757';
     ctx.fillRect(0, groundY - 14, worldW, 14);
     ctx.fillStyle = cfg.road;
     ctx.fillRect(0, groundY, worldW, worldH - groundY);
@@ -2152,7 +2166,7 @@ function drawGround(cfg) {
       rr(x, groundY + 34, dash * 0.7, 8, 4); ctx.fill();
     }
   } else if (cfg.ground === 'rails') {
-    ctx.fillStyle = '#6cc757';
+    ctx.fillStyle = season() ? season().grass : '#6cc757';
     ctx.fillRect(0, groundY - 14, worldW, 14);
     ctx.fillStyle = cfg.road;
     ctx.fillRect(0, groundY, worldW, worldH - groundY);
@@ -2379,7 +2393,7 @@ function drawTree(x, baseY) {
   ctx.fillStyle = '#8a5a2b';
   ctx.fillRect(x - 7, baseY - 56, 14, 56);
   const key = STAGES[game.stage].key;
-  ctx.fillStyle = key === 'moto' ? '#7aa84f' : key === 'police' ? '#2c4a3e' : '#3f9c35';
+  ctx.fillStyle = season() && key !== 'police' ? season().tree : key === 'moto' ? '#7aa84f' : key === 'police' ? '#2c4a3e' : '#3f9c35';
   ctx.beginPath();
   ctx.arc(x, baseY - 78, 34, 0, Math.PI * 2);
   ctx.arc(x - 24, baseY - 58, 24, 0, Math.PI * 2);
@@ -3392,7 +3406,13 @@ function drawRocket(x, y, tilt, t) {
 }
 
 function drawPlayer() {
-  const cfg = STAGES[game.stage];
+  const cfg = STAGES[game.stage], pose = Ride.loopPose();
+  if (pose) {
+    ctx.save(); ctx.translate(pose.x, pose.y); ctx.rotate(pose.turn);
+    drawVehicle(cfg.key, 0, 0, 0, 1, 0, game.time);
+    ctx.restore();
+    return;
+  }
   drawVehicle(cfg.key, player.x, groundY + player.y, player.y, player.squash, player.tilt, game.time);
 }
 
@@ -4020,6 +4040,7 @@ function frame(now) {
   drawBackground();
   if (game.state === 'celebrate') {
     drawCelebration();
+    Party.draw();
     drawParticles();
     drawFloats();
   } else if (game.state === 'gift') {
@@ -4028,7 +4049,9 @@ function frame(now) {
   } else if (game.state === 'play') {
     drawPuddles();
     drawStartGate();
+    drawGuest();
     drawRival();
+    drawRideBack();
     drawObstacles();
     drawFlyby();
     drawTrail();
@@ -4037,6 +4060,8 @@ function frame(now) {
     drawBalloons();
     drawDog();
     drawPlayer();
+    drawRideFront();
+    Weather.draw();
     drawParticles();
     drawFloats();
     drawHUD();

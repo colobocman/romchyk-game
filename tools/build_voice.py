@@ -38,6 +38,8 @@ words = re.findall(r"\['([А-ЯІЇЄҐ]+)', '[^']+'(?:, ('[^']*'))?\]", quest[q
 ask = [w[0] + w[1:].lower() + '!' if not k else k.strip("'") for w, k in words if k != "''"]
 ask += ['Скільки буде', 'Майже! Спробуй ще раз!', 'Подумай ще!', 'Давай разом!', 'Я допоможу!', 'Оп!', 'Вжух!', 'Усі цифри на місці!'] + re.findall(r"'([А-ЯІЇЄҐ][а-яіїєґ][^']*[!?.])'", quest[quest.index('Quest.wordKey'):])
 ask += [f'{i} плюс' for i in range(1, 10)] + [f'{i} мінус' for i in range(2, 11)] + [f'{i}?' for i in range(1, 10)]
+rides = open('rides.js', encoding='utf-8').read()
+ask += [k for k in re.findall(r"'([А-ЯІЇЄҐ][а-яіїєґ][^'\n]*[!?.])'", rides)]
 for k in ask:
     if k in old or k in new: clips[k] = old.get(k) or new[k]
     else: print('no recording:', k)
