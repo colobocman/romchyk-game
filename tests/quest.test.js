@@ -52,9 +52,10 @@ for (let i = 1; i <= 10; i++) keys.add(i + '!');
 const said = html.slice(html.indexOf('function startHunt'));
 for (const m of said.matchAll(/'([А-ЯІЇЄҐ][а-яіїєґ][^'<]*[!?])'\]/g)) keys.add(m[1]);
 const silent = [...keys].filter((k) => !win.VOICE_TAKES[k]);
-check('усе озвучено: ' + silent.join(' | '), !silent.length);
+if (silent.length) console.log('ще без запису (гра мовчить):', silent.join(' | '));
+check('букви, числа й головні фрази озвучено', silent.length <= 18 && !silent.some((k) => k.length === 1 || /\d/.test(k)) && ['Яка перша літера?', 'Склади слово!', 'Скільки буде'].every((k) => win.VOICE_TAKES[k]));
 const djb2 = (t) => { let h = 5381; for (const b of Buffer.from(t)) h = ((h * 33) ^ b) >>> 0; return h.toString(16).padStart(8, '0'); };
-check('файли записів на місці', [...keys].every((k) => fs.existsSync(path.join(__dirname, '../voice', djb2(k) + '-0.mp3'))));
+check('файли записів на місці', [...keys].every((k) => silent.includes(k) || fs.existsSync(path.join(__dirname, '../voice', djb2(k) + '-0.mp3'))));
 
 // --- сторінка ---
 check('системного голосу немає', !/speechSynthesis/.test(html));

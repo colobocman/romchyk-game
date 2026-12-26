@@ -1053,6 +1053,37 @@ function updateRun(dt, v) {
   game.idleT = 0;
   starDone();
 }
+/* A friendly rival rides on the far side of the road: ahead at the start,
+ * right answers bring us past it, and the finish is always ours. */
+const RIVAL_AT = [230, 200, 100, -90, -210, -190, 140, 100, -80, -190, -330];
+let rival = null;
+function startRival() {
+  const cfg = STAGES[game.stage];
+  const keys = cfg.key === 'train' ? [] : STAGES.filter((s) => s.fly === cfg.fly && s.key !== cfg.key && s.key !== 'train').map((s) => s.key);
+  rival = keys.length ? { key: keys[(level * 5 + 2) % keys.length], gap: 130, passed: 0 } : null;
+}
+function updateRival(dt) {
+  if (!rival) return;
+  const to = RIVAL_AT[game.collected] + (game.collected < GOAL && game.tries ? 60 : 0) - (game.turboT > 0 ? 60 : 0) + Math.sin(game.time * 0.9) * 22;
+  const was = rival.gap;
+  rival.gap += Math.max(-190, Math.min(150, (to - rival.gap) * 1.1)) * dt;
+  if (was >= -20 && rival.gap < -20 && rival.passed < 2) {
+    rival.passed++;
+    SFX.combo();
+    floats.push({ x: player.x + 30, y: (STAGES[game.stage].fly ? player.y : groundY - 46 + player.y) - 70, text: '🥇', age: 1.1, maxAge: 1.1 });
+    Voice.say('Обігнали!', { queue: true, emotion: 'excited' });
+  }
+}
+function drawRival() {
+  if (!rival) return;
+  const x = homeX() + rival.gap, fly = STAGES[game.stage].fly, k = fly ? 0.55 : 0.68;
+  if (x < -160 || x > worldW + 160) return;
+  ctx.save();
+  ctx.translate(x, fly ? groundY - 38 + Math.sin(game.time * 2.2) * 10 : groundY - 13);
+  ctx.scale(k, k);
+  drawVehicle(rival.key, 0, 0, 0, 1 + Math.sin(game.time * 9) * 0.015, 0, game.time);
+  ctx.restore();
+}
 function lanes() {
   return STAGES[game.stage].fly ? [groundY - 95, groundY - 270] : [groundY - 54, groundY - 218];
 }
@@ -1677,6 +1708,7 @@ function startStage(countT) {
   game.stageT = 0; game.huntCount = 0; game.misses = 0; game.tries = 0; game.asked = false;
   game.quest = Quest.create(level, Learn.diff, { ...settings, words: Learn.words });
   game.countT = countT; game.countIdx = -2; game.holdT = 5;
+  startRival();
   game.story = pick(STORIES[cfg.key]);
   game.storySaid = false;
   /* fetch the story while the vehicle introduces itself */
@@ -1875,6 +1907,7 @@ function update(dt) {
     game.pairT -= dt;
   }
   updateObstacles(dt, v, player.x, pyNow);
+  updateRival(dt);
 
   /* spawn puddles / flyby / meteors */
   if (cfg.ground === 'road') {
@@ -3786,7 +3819,7 @@ const celebRowY = () => Math.min(worldH * 0.36, groundY - 298);
 
 function drawCelebration() {
   const t = game.time;
-  drawOutlinedText(UA.celebrate, worldW / 2, Math.min(worldH * 0.22, celebRowY() - 108), 50, '#ffd000', '#c46a00', 1 + Math.sin(t * 5) * 0.04);
+  drawOutlinedText('🥇 ' + UA.celebrate, worldW / 2, Math.min(worldH * 0.22, celebRowY() - 108), 50, '#ffd000', '#c46a00', 1 + Math.sin(t * 5) * 0.04);
 
   /* big star row counted one by one (number learning) */
   const fRow = Math.min(1, worldW / 660);
@@ -3971,6 +4004,7 @@ function frame(now) {
   } else if (game.state === 'play') {
     drawPuddles();
     drawStartGate();
+    drawRival();
     drawObstacles();
     drawFlyby();
     drawTrail();

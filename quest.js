@@ -6,22 +6,22 @@
   'use strict';
   const Quest = {};
 
-  /* Short words a child knows. Word, picture, recording: true is «Слово!»,
-   * nothing means it was never recorded (the letters are still read out). */
-  Quest.FIRST = [['МАМА', '👩', true], ['ТАТО', '👨', true], ['БАБА', '👵'], ['РОМЧИК', '👦']];
+  /* Short words a child knows. Word, picture, recording: «Слово!» unless the third field
+   * says otherwise. No recording yet — the word stays silent, its letters do not. */
+  Quest.FIRST = [['МАМА', '👩'], ['ТАТО', '👨'], ['БАБА', '👵'], ['РОМЧИК', '👦', '']];
   Quest.WORDS = [
-    ['КІТ', '🐱', true], ['ДІМ', '🏠', true], ['ЛЕВ', '🦁', true], ['СИР', '🧀', true], ['ПЕС', '🐶', true], ['НІС', '👃', true], ['ЛИС', '🦊', true], ['КИТ', '🐳', true], ['ДІД', '👴'], ['ОКО', '👁️'],
-    ['СОВА', '🦉', true], ['ВОДА', '💧', true], ['ВОВК', '🐺', true], ['СЛОН', '🐘', true], ['ЗИМА', '❄️', true], ['МОРЕ', '🌊', 'Море'], ['ДЖИП', '🚙', 'Джип'], ['РИБА', '🐟'], ['КОЗА', '🐐'], ['РУКА', '✋'],
+    ['КІТ', '🐱'], ['ДІМ', '🏠'], ['ЛЕВ', '🦁'], ['СИР', '🧀'], ['ПЕС', '🐶'], ['НІС', '👃'], ['ЛИС', '🦊'], ['КИТ', '🐳'], ['ДІД', '👴'], ['ОКО', '👁️'],
+    ['СОВА', '🦉'], ['ВОДА', '💧'], ['ВОВК', '🐺'], ['СЛОН', '🐘'], ['ЗИМА', '❄️'], ['МОРЕ', '🌊', 'Море'], ['ДЖИП', '🚙', 'Джип'], ['РИБА', '🐟'], ['КОЗА', '🐐'], ['РУКА', '✋'],
   ];
   /* only at the very top, and only the easy ones */
-  Quest.LONG = [['КОТИК', '🐱', 'Котик'], ['ПЕСИК', '🐶', 'Песик'], ['ЛІТАК', '✈️', true], ['ЛИМОН', '🍋', true], ['КАВУН', '🍉', true]];
-  Quest.wordKey = (w) => (w[2] === true ? w[0][0] + w[0].slice(1).toLowerCase() + '!' : w[2] || '');
+  Quest.LONG = [['КОТИК', '🐱', 'Котик'], ['ПЕСИК', '🐶', 'Песик'], ['ЛІТАК', '✈️'], ['ЛИМОН', '🍋'], ['КАВУН', '🍉']];
+  Quest.wordKey = (w) => (w[2] === undefined ? w[0][0] + w[0].slice(1).toLowerCase() + '!' : w[2]);
   const sayWord = (w) => (Quest.wordKey(w) ? [Quest.wordKey(w)] : []);
 
   /* What goes with what: picture, answer, things that clearly do not, recording */
   Quest.PAIRS = [
     ['🐰', '🥕', '🦴🐟🔧', 'Зайчик хоче...'], ['🐮', '🌾', '🦴🐟⚽', 'Корівка хоче...'], ['🐔', '🌽', '🦴👟🔑', 'Курочка хоче...'], ['🐷', '🥔', '🔧👟🔑', 'Поросятко хоче...'],
-    ['🐐', '🥬', '🐟🦴🔑', 'Козеня хоче...'], ['🐱', '🐟', '🥕🌾🌽'], ['🐶', '🦴', '🌾🥕🌽'], ['🐵', '🍌', '🦴🔧🐟'], ['🐭', '🧀', '🦴⚽🔧'], ['🐻', '🍯', '🔧🌾👟'],
+    ['🐐', '🥬', '🐟🦴🔑', 'Козеня хоче...'], ['🐱', '🐟', '🥕🌾🌽', 'Котик хоче...'], ['🐶', '🦴', '🌾🥕🌽', 'Песик хоче...'], ['🐵', '🍌', '🦴🔧🐟', 'Мавпочка хоче...'], ['🐭', '🧀', '🦴⚽🔧', 'Мишка хоче...'], ['🐻', '🍯', '🔧🌾👟', 'Ведмедик хоче...'],
   ];
   Quest.LINKS = [ // for older hands: things, not food
     ['🌧️', '☂️', '🕶️🍦⚽'], ['🚪', '🔑', '🥄🍌⚽'], ['🔥', '🚒', '🚜🛴🚌'], ['🌙', '🛏️', '🕶️⚽🍦'], ['🍲', '🥄', '🔑🔧✂️'], ['🐝', '🌼', '🦴🚗👟'],
@@ -92,13 +92,13 @@
     const alike = (x) => PIC_LIKE[x[1]] === w[1] || PIC_LIKE[w[1]] === x[1];
     const rest = shuffled(list.filter((x) => x !== w && !alike(x)), rng);
     if (diff > 2) rest.sort((a, b) => (b[0][0] === w[0][0]) - (a[0][0] === w[0][0]));
-    return { kind: 'read', v: w[1], wrong: [rest[0][1], rest[1][1]], say: [], word: w, end: true, slots: w[0].split(''), now: -1 };
+    return { kind: 'read', v: w[1], wrong: [rest[0][1], rest[1][1]], say: ['Прочитай слово!'], word: w, end: true, slots: w[0].split(''), now: -1 };
   };
 
   /* ---- what goes with what ---- */
   Quest.match = function (diff, rng, not) {
     const p = one(Quest.PAIRS.concat(diff > 1 ? Quest.LINKS : []).filter((x) => x[0] !== not), rng);
-    return { kind: 'logic', v: p[1], wrong: shuffled(Array.from(p[2].replace(/\uFE0F/g, '')), rng).slice(0, 2).map(emoji), say: p[3] ? [p[3]] : [], pic: p[0], slots: [''], now: 0, end: true };
+    return { kind: 'logic', v: p[1], wrong: shuffled(Array.from(p[2].replace(/\uFE0F/g, '')), rng).slice(0, 2).map(emoji), say: [p[3] || 'Знайди пару!'], pic: p[0], slots: [''], now: 0, end: true };
   };
   /* these need the variation selector to come out in colour */
   const emoji = (c) => ('☂✂'.includes(c) || c === '🕶' || c === '🛏' ? c + '\uFE0F' : c);
@@ -154,7 +154,7 @@
     const spare = ['match', 'pattern'];
     const sets = Quest.RACES[level % Quest.RACES.length].map((k, i) => ((opts.numbers === false && NUMBERS.includes(k)) || (opts.letters === false && LETTERS.includes(k)) ? spare[(i + level) % 2] : k));
     const list = [];
-    sets.forEach((k) => list.push(...SETS[k](diff, rng, opts), { kind: 'bonus', v: '⭐', wrong: [], say: [] }));
+    sets.forEach((k) => list.push(...SETS[k](diff, rng, opts), { kind: 'bonus', v: '⭐', wrong: [], say: ['Стрибай на батуті!'] }));
     return { sets, list, words: sets.filter((k) => k === 'word').length };
   };
 
