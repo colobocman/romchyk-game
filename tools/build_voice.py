@@ -32,9 +32,10 @@ farm = set(extra.TAKES['T2'] + extra.TAKES['T3'] + extra.TAKES['T4'] + extra.TAK
 clips.update({k: v for k, v in new.items() if k not in farm})
 # The questions of quest.js: words, sums and short prompts.
 quest = open('quest.js', encoding='utf-8').read()
-words = re.findall(r"\['([А-ЯІЇЄҐ]+)', '[^']+'(?:, '([^']+)')?\]", quest[quest.index('Quest.WORDS'):quest.index('Quest.wordKey')])
-ask = [k or w[0] + w[1:].lower() + '!' for w, k in words] + ['Скільки буде', 'Майже! Спробуй ще раз!'] + re.findall(r"'([А-ЯІЇЄҐ][а-яіїєґ][^']*[!?.])'", quest[quest.index('Quest.wordKey'):])
-ask += [f'{i} плюс' for i in range(2, 10)] + [f'{i} мінус' for i in range(5, 11)] + [f'{i}?' for i in range(1, 10)]
+words = re.findall(r"\['([А-ЯІЇЄҐ]+)', '[^']+'(?:, (true|'[^']+'))?\]", quest[quest.index('Quest.FIRST'):quest.index('Quest.wordKey')])
+ask = [w[0] + w[1:].lower() + '!' if k == 'true' else k.strip("'") for w, k in words if k]
+ask += ['Скільки буде', 'Майже! Спробуй ще раз!', 'Оп!', 'Вжух!', 'Усі цифри на місці!'] + re.findall(r"'([А-ЯІЇЄҐ][а-яіїєґ][^']*[!?.])'", quest[quest.index('Quest.wordKey'):])
+ask += [f'{i} плюс' for i in range(1, 10)] + [f'{i} мінус' for i in range(2, 11)] + [f'{i}?' for i in range(1, 10)]
 for k in ask:
     if k in old or k in new: clips[k] = old.get(k) or new[k]
     else: print('no recording:', k)

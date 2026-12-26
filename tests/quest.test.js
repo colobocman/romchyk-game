@@ -9,29 +9,46 @@ const html = read('index.html'), keys = new Set();
 const value = (x) => x.split('+').reduce((a, y) => a + y.split('−').reduce((m, z, i) => (i ? m - z : +z), 0), 0);
 
 function question(q, where) {
-  check(where + ': хибні відповіді інші й різні', q.wrong.length === 2 && new Set([q.v, ...q.wrong]).size === 3);
-  if (/^\d+$/.test(q.v)) check(where + ': 1..50', [q.v, ...q.wrong].every((v) => +v >= 1 && +v <= 50));
-  if (q.word) check(where + ': слово', q.word[0][q.now] === q.v && q.wrong.every((c) => !q.word[0].includes(c)));
-  if (q.done) { const [a, b] = q.done.split(' = '); check(where + ': приклад ' + q.done, value(a.replace(/ /g, '')) === +b && +b <= 20); }
+  const want = q.kind === 'bonus' ? 0 : 2;
+  check(where + ': хибні відповіді інші й різні ' + q.v + '/' + q.wrong, q.wrong.length === want && new Set([q.v, ...q.wrong]).size === want + 1);
+  if (/^\d+$/.test(q.v)) check(where + ': лише до 20', [q.v, ...q.wrong].every((v) => +v >= 1 && +v <= 20));
+  if (q.word) {
+    check(where + ': коротке слово ' + q.word[0], q.word[0].length <= 4 || q.word[0] === 'РОМЧИК' || Quest.LONG.includes(q.word));
+    if (q.kind === 'letter') check(where + ': слово', q.word[0][q.now] === q.v && q.wrong.every((c) => !q.word[0].includes(c)));
+    if (q.kind === 'read') check(where + ': картинка до слова', q.word[1] === q.v);
+  }
+  if (q.done) {
+    const [a, b] = q.done.split(' = '), all = q.done.match(/\d+/g).map(Number);
+    check(where + ': приклад ' + q.done, value(a.replace(/ /g, '')) === +b && Math.max(...all) <= 10 && all.length <= 4);
+    if (q.dots) check(where + ': крапки', value(q.dots.part.join(q.dots.sign)) === +b);
+  }
   q.say.forEach((k) => keys.add(k));
-  if (q.word) keys.add(Quest.wordKey(q.word));
+  if (q.word && Quest.wordKey(q.word)) keys.add(Quest.wordKey(q.word));
 }
+let big = 0, all = 0;
 for (let diff = 0; diff <= Quest.TOP; diff++) for (let level = 0; level < 160; level++) {
-  const w = 'складність ' + diff + ' рівень ' + level, z = Quest.create(level, diff, {});
-  check(w + ': десять питань', z.list.length === 10 && z.kind === Quest.KINDS[level % 4]);
-  z.list.forEach((q) => question(q, w));
-  if (z.kind === 'word') check(w + ': два слова', z.list.filter((q) => q.end).length === 2 && z.list.map((q) => q.v).join('') === [...new Set(z.list.map((q) => q.word))].map((x) => x[0]).join(''));
-  if (z.kind === 'steps') [0, 5].forEach((k) => { const row = z.list.slice(k, k + 5); check(w + ': ряд', row.every((q, i) => !i || q.v - row[i - 1].v === q.step) && row[0].slots[1] - row[0].slots[0] === row[0].step && row[0].v - row[0].slots[1] === row[0].step); });
-  question(Object.assign(Quest.quiz(z.kind, diff, {})), w + ' зупинка');
-  const g = Quest.gate(diff); question(g, w + ' фініш');
-  check(w + ': фінішний ряд', g.seq.length === 5 && g.seq.every((v, i) => v >= 1 && v <= 50 && (i < 2 || v - g.seq[i - 1] === g.seq[1] - g.seq[0])) && String(g.seq[g.slot]) === g.v);
+  const w = 'складність ' + diff + ' рівень ' + level, words = level % 9, z = Quest.create(level, diff, { words });
+  check(w + ': десять зірок, дві з них батут', z.list.length === 10 && z.list[4].kind === 'bonus' && z.list[9].kind === 'bonus' && z.list.filter((q) => q.kind === 'bonus').length === 2);
+  z.list.forEach((q) => { question(q, w); all++; if (/^\d+$/.test(q.v) && +q.v > 10) big++; });
+  const spell = z.list.filter((q) => q.kind === 'letter');
+  if (z.sets.includes('word')) check(w + ': слово складено', spell[spell.length - 1].end && spell.map((q) => q.v).join('') === spell[0].word[0].slice(-spell.length) && (words > 3 || spell[0].word === Quest.FIRST[words]));
+  z.list.filter((q) => q.period).forEach((q) => { const row = q.slots.slice(0, q.now); check(w + ': візерунок', row[q.now - q.period] === q.v); });
+  z.list.filter((q) => q.step).forEach((q) => check(w + ': ряд', q.v - q.slots[q.now - 1] === q.step));
+  if (diff < 2) check(w + ': спершу лише дві цифри в прикладі', z.list.every((q) => !q.dots || q.dots.part.length === 2));
+  question(Quest.quiz(level, diff, { words }), w + ' зупинка');
+  const g = Quest.gate(level, diff, { words }); question(g, w + ' фініш');
+  check(w + ': фінішний ряд', String(g.seq[g.slot]) === g.v && (g.word || (g.seq.length === 5 && g.seq.every((v, i) => v >= 1 && v <= 10 && (!i || v - g.seq[i - 1] === g.step)))));
 }
-check('вимкнено цифри — лише літери', [0, 1, 2, 3].every((l) => Quest.create(l, 2, { numbers: false }).list.every((q) => q.kind === 'letter')) && Quest.quiz('word', 2, { numbers: false }).kind === 'letter');
-check('вимкнено літери — лише числа', [0, 1, 2, 3].every((l) => Quest.create(l, 2, { letters: false }).list.every((q) => q.kind !== 'letter')) && Quest.quiz('sums', 2, { letters: false }).kind !== 'letter');
+check('числа понад десять рідкісні: ' + big + ' із ' + all, big > 0 && big < all * 0.02);
+check('чисел менше третини', Quest.RACES.flat().filter((k) => k === 'sums' || k === 'steps').length <= 3);
+for (let l = 0; l < 10; l++) {
+  check('вимкнено цифри', [...Quest.create(l, 3, { numbers: false }).list, Quest.quiz(l, 2, { numbers: false }), Quest.gate(l, 2, { numbers: false })].every((q) => q.kind !== 'math' && q.kind !== 'number'));
+  check('вимкнено літери', [...Quest.create(l, 3, { letters: false }).list, Quest.quiz(l, 2, { letters: false }), Quest.gate(l, 2, { letters: false })].every((q) => q.kind !== 'letter' && q.kind !== 'read'));
+}
 
 // --- голос ---
 for (let i = 1; i <= 10; i++) keys.add(i + '!');
-Quest.WORDS.forEach((w) => { keys.add(Quest.wordKey(w)); [...w[0]].forEach((c) => keys.add(c)); });
+[...Quest.FIRST, ...Quest.WORDS, ...Quest.LONG].forEach((w) => { if (Quest.wordKey(w)) keys.add(Quest.wordKey(w)); [...w[0]].forEach((c) => keys.add(c)); });
 const said = html.slice(html.indexOf('function startHunt'));
 for (const m of said.matchAll(/'([А-ЯІЇЄҐ][а-яіїєґ][^'<]*[!?])'\]/g)) keys.add(m[1]);
 const silent = [...keys].filter((k) => !win.VOICE_TAKES[k]);

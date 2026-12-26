@@ -865,6 +865,7 @@ const floats = [];     // floating count numbers {x, y, text, age, maxAge}
 let dog = null;        // {breed: 0 Sheila | 1 Rey, t}
 let flyby = null;      // decorative drone in ground stages {x, y, dropped}
 let hunt = null;       // {mode, target, t, idle, promptT, r, balloons: [{x, y, digit|letterIdx|colorIdx, color, pop, grow}]}
+let run = null;        // the trampoline and its arc of stars: {x, end, ramp, used}
 let trip = null;       // vehicle on its way to a tapped balloon: {b, t, dur, x, y}; b is null on the way home
 const obstacles = [];  // {type, x, y, vy, rot, hit, flash}
 
@@ -1006,7 +1007,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 /* The ride itself is the task: a question card on top, then two bubbles
  * come, one low and one high. Only one of them is right. */
 const ask = () => (game.quest ? game.quest.list[game.collected] : null);
-const THINK = { math: 3.2, letter: 2.2, number: 2.4 };
+const THINK = { math: 3.2, letter: 2.2, number: 2.4, read: 2.8, logic: 2.2, bonus: 1.2 };
 function nextQuestion(again = false) {
   const q = ask();
   if (!q) return;
@@ -1015,14 +1016,50 @@ function nextQuestion(again = false) {
   game.tries = 0;
   if (q.say.length) Voice.say(q.say, { queue: true });
   /* while he thinks, something small may pass by */
-  if (Math.random() < 0.35) spawnBonus();
-  else if (Math.random() < 0.4) spawnObstacle();
+  if (q.kind === 'bonus') return;
+  const dice = Math.random();
+  if (dice < 0.2) spawnBonus();
+  else if (dice < 0.4) spawnObstacle();
+}
+/* The bonus: a trampoline throws the vehicle through an arc of stars (flying
+ * ones just follow a wave). Nothing to answer, impossible to miss. */
+const JUMP = { v: 1180, g: 2800 };
+function spawnRun() {
+  const cfg = STAGES[game.stage], v = game.speed * (1 + game.collected * 0.015), x0 = worldW + 80, n = 7;
+  run = { x: x0, end: x0, ramp: !cfg.fly, used: false };
+  for (let i = 0; i < n; i++) {
+    let x, y;
+    if (cfg.fly) { x = x0 + i * 85; y = groundY - 190 - Math.sin(i * 1.05) * 90; }
+    else { const t = 0.1 + i * 0.105; x = x0 + t * v; y = groundY - 46 - JUMP.v * t + JUMP.g / 2 * t * t; }
+    items.push({ x, y, coin: true, r: 24, wob: i * 0.7 });
+    run.end = x;
+  }
+}
+function updateRun(dt, v) {
+  run.x -= v * dt; run.end -= v * dt;
+  if (run.ramp && !run.used && run.x < player.x + 6) {
+    run.used = true;
+    player.vy = -JUMP.v; player.onGround = false; player.airJumps = 1; player.squash = 0.65;
+    if (player.y > -30) player.y = 0;
+    SFX.boing();
+    spawnPuff(player.x, groundY - 10, '#ffd000', 10);
+    Voice.say(pick(['Оп!', 'Вжух!', 'Ого!'].filter((k) => VOICE_TAKES[k])));
+  }
+  if (run.end > player.x - 40) return;
+  run = null;
+  floats.push({ x: player.x + 40, y: (STAGES[game.stage].fly ? player.y : groundY - 46 + player.y) - 60, text: '⭐', age: 1.1, maxAge: 1.1 });
+  SFX.combo();
+  game.collected++;
+  game.idleT = 0;
+  starDone();
 }
 function lanes() {
   return STAGES[game.stage].fly ? [groundY - 95, groundY - 270] : [groundY - 54, groundY - 218];
 }
 function spawnPair() {
-  const q = ask(), up = Math.random() < 0.6;           // a bit more often it takes a jump
+  const q = ask();
+  if (q.kind === 'bonus') { spawnRun(); return; }
+  const up = Math.random() < 0.6;           // a bit more often it takes a jump
   const pair = { q, done: false };
   const wrong = q.wrong[game.tries % q.wrong.length];
   lanes().forEach((y, i) => {
@@ -1073,9 +1110,9 @@ function burstConfetti() {
 
 /* ---------------- Number & colour hunt mini-game ---------------- */
 /* ---------------- How it is going ----------------
- * diff grows after a race with at most two mistakes and drops after a hard
- * one, so the questions keep up with the child. */
-const SKILLS = { letter: ['🔤', 'Літери й слова'], number: ['🔢', 'Ряди чисел і лічба'], math: ['➕', 'Приклади'] };
+ * diff grows after two races in a row with at most one mistake each and
+ * drops after a hard one, so the questions keep up with the child. */
+const SKILLS = { letter: ['🔤', 'Літери й слова'], number: ['🔢', 'Ряди чисел і лічба'], math: ['➕', 'Приклади'], read: ['📖', 'Читання слів'], logic: ['🧩', 'Що до чого, що далі'] };
 const Learn = {
   data: (() => {
     try {
@@ -1087,17 +1124,22 @@ const Learn = {
     try { localStorage.setItem('romchyk2-learn', JSON.stringify(this.data)); }
     catch (e) { /* private mode */ }
   },
+  /* `step` is a new field: the difficulty saved by the first release of this
+   * version meant sums to twenty and long words, so everybody starts afresh */
   get diff() {
-    const d = this.data.diff;
+    const d = this.data.step;
     return Number.isInteger(d) ? Math.max(0, Math.min(Quest.TOP, d)) : 0;
   },
+  /* how many words were spelled: the first four go in order */
+  get words() { return Number.isInteger(this.data.words) && this.data.words >= 0 ? this.data.words : 0; },
   stat(kind) {
     /* damaged storage must never stop the game */
     const st = this.data[kind];
     return st && Number.isFinite(st.n) && Number.isFinite(st.ok) ? st : (this.data[kind] = { n: 0, ok: 0 });
   },
   record(q, ok) {
-    try { if (window.Stats) Stats.answer(q.kind, q.done || q.v, ok); }
+    /* the parents' journal knows letters, numbers and sums; a word read counts as its first letter */
+    try { if (window.Stats && q.kind !== 'logic') Stats.answer(q.kind === 'read' ? 'letter' : q.kind, q.done || (q.kind === 'read' ? q.word[0][0] : q.v), ok); }
     catch (e) { /* damaged journal: the game goes on without it */ }
     const st = this.stat(q.kind);
     st.n++;
@@ -1105,8 +1147,12 @@ const Learn = {
     this.save();
   },
   raceDone(misses) {
-    if (misses <= 2) this.data.diff = Math.min(Quest.TOP, this.diff + 1);
-    else if (misses >= 6) this.data.diff = Math.max(0, this.diff - 1);
+    if (misses <= 1 && this.data.clean) { this.data.step = Math.min(Quest.TOP, this.diff + 1); this.data.clean = false; }
+    else {
+      if (misses >= 5) this.data.step = Math.max(0, this.diff - 1);
+      this.data.clean = misses <= 1;
+    }
+    this.data.words = this.words + game.quest.words;
     this.save();
   },
   reset() {
@@ -1115,7 +1161,8 @@ const Learn = {
   },
 };
 /* aloud: letters and numbers up to ten; bigger ones he reads himself */
-const voiced = (v) => (/^\d+$/.test(v) ? (Number(v) <= 10 ? [v + '!'] : []) : [v]);
+const voiced = (v) => (/^\d+$/.test(v) ? (Number(v) <= 10 ? [v + '!'] : []) : /^[А-ЯІЇЄҐ]$/.test(v) ? [v] : []);
+const wordClip = (w) => (Quest.wordKey(w) ? [Quest.wordKey(w)] : []);
 
 /* Where the balloons stop: beside the vehicle, below the banner and the
  * number cards, above anything that drives and the speech bubble. Worked
@@ -1227,7 +1274,7 @@ function huntBalloons(q) {
 function startHunt() {
   /* a hunt is the only task on screen: no bubbles to chase */
   items.length = 0;
-  const q = Quest.quiz(game.quest.kind, Learn.diff, settings);
+  const q = Quest.quiz(level, Learn.diff, settings);
   hunt = { mode: 'quiz', q, t: 0, idle: 0, r: 60, promptT: 9, balloons: huntBalloons(q) };
   huntSay(true);
 }
@@ -1237,20 +1284,19 @@ function huntSay(soft = false) {
   Voice.say(hunt.q.say, soft ? { queue: true } : { force: true });
 }
 
-/* Number-track gate: after ten stars, five big cards show a row of numbers
+/* The gate: after ten stars, big cards show a row of numbers or a word
  * with one card blank. Friendly retries; an ignored question reveals itself
  * and the party starts anyway. */
 function maybeFinishStage() {
   if (game.collected < GOAL || game.state !== 'play' || game.mathGate) return;
   game.mathGate = true;
   hunt = null;
-  if (settings.numbers) startSeqGate();
-  else startCelebration();
+  startSeqGate();
 }
 
 function startSeqGate() {
-  const q = Quest.gate(Learn.diff);
-  q.kind = 'number';
+  const q = Quest.gate(level, Learn.diff, { ...settings, words: Learn.words });
+  if (!q) { startCelebration(); return; }
   items.length = 0;
   hunt = { mode: 'seq', q, seq: q.seq, slot: q.slot, doneT: 0, doneMax: 0, t: 0, idle: 0, r: 60, promptT: 9, balloons: huntBalloons(q) };
   game.bannerT = 0;                                    // the cards take the banner's place
@@ -1262,7 +1308,8 @@ function solveSeqGate() {
   SFX.combo(); SFX.collect();
   hunt.doneT = hunt.doneMax = 2.4;
   hunt.balloons.length = 0;
-  Voice.say([...voiced(hunt.q.v), 'Усі цифри на місці!'], { force: true });
+  const w = hunt.q.word, key = w && Quest.wordKey(w);
+  Voice.say([...voiced(hunt.q.v), ...(w ? (key ? [key] : []) : ['Усі цифри на місці!'])], { force: true });
   game.idleT = 0;
 }
 
@@ -1325,7 +1372,7 @@ function answerHunt(b) {
     floats.push({ x: b.x, y: b.y - 10, text: b.text, age: 1.2, maxAge: 1.2 });
     if (!hunt.helped && !hunt.failRec) Learn.record(q, true);
     if (hunt.mode === 'seq') { solveSeqGate(); return; }
-    Voice.say([...voiced(q.v), ...(q.word ? [Quest.wordKey(q.word)] : []), PRAISE[(Math.random() * 3) | 0]], { force: true });
+    Voice.say([...voiced(q.v), ...(q.word ? wordClip(q.word) : []), PRAISE[(Math.random() * 3) | 0]], { force: true });
     /* the prize is speed */
     game.turboT = 4.2;
     SFX.turbo();
@@ -1431,6 +1478,7 @@ function updateObstacles(dt, v, px, py) {
 /* ---------------- Update ---------------- */
 function collect(it) {
   if (it.pair) { answerPair(it); return; }
+  if (it.coin) { SFX.collect(); spawnSparkles(it.x, it.y, 5); return; }
   SFX.collect();
   spawnSparkles(it.x, it.y);
   game.idleT = 0;
@@ -1470,9 +1518,9 @@ function answerPair(it) {
   SFX.collect();
   spawnSparkles(it.x, it.y, 16);
   floats.push({ x: it.x, y: it.y - 16, text: it.text, age: 1.1, maxAge: 1.1 });
-  if (!game.tries) Learn.record(q, true);
+  if (!game.tries) { Learn.record(q, true); game.turboT = Math.max(game.turboT, 0.7); }
   const say = voiced(q.v);
-  if (q.end && q.word) say.push(Quest.wordKey(q.word));
+  if (q.end && q.word) say.push(...wordClip(q.word));
   /* three right in a row → rainbow trail + praise */
   if (++game.comboCount >= 3) {
     game.comboCount = 0;
@@ -1482,6 +1530,11 @@ function answerPair(it) {
     say.push('Вау! Три підряд!');
   } else if (q.end || !say.length) say.push(PRAISE[(Math.random() * 3) | 0]);
   Voice.say(say, { force: true });
+  starDone();
+}
+
+/* one more star: the balloons, the finish or the next question */
+function starDone() {
   maybeFinishStage();
   if (game.state === 'play' && !game.mathGate) {
     if (!game.huntCount && game.collected >= 5) { game.huntCount = 1; startHunt(); }
@@ -1502,7 +1555,7 @@ function startCelebration() {
   game.celebStepT = 0.8;       // give the intro line a moment
   game.celebPraised = false;
   game.celebGuest = (Math.random() * 2) | 0;
-  hunt = null; trip = null;
+  hunt = null; trip = null; run = null;
   obstacles.length = 0;
   burstConfetti();
   SFX.fanfare();
@@ -1622,7 +1675,7 @@ function startStage(countT) {
   game.bannerText = 'Рівень ' + (level + 1) + ': ' + cfg.name;
   game.comboCount = 0; game.trailT = 0; game.turboT = 0;
   game.stageT = 0; game.huntCount = 0; game.misses = 0; game.tries = 0; game.asked = false;
-  game.quest = Quest.create(level, Learn.diff, settings);
+  game.quest = Quest.create(level, Learn.diff, { ...settings, words: Learn.words });
   game.countT = countT; game.countIdx = -2; game.holdT = 5;
   game.story = pick(STORIES[cfg.key]);
   game.storySaid = false;
@@ -1633,7 +1686,7 @@ function startStage(countT) {
   items.length = 0; puddles.length = 0; trail.length = 0; floats.length = 0;
   obstacles.length = 0;
   wagons[0].y = 0; wagons[1].y = 0;
-  hunt = null; trip = null;
+  hunt = null; trip = null; run = null;
   player.x = homeX();
   /* fresh spawn rhythm every stage — no leftover timers firing instantly */
   puddleTimer = 8; flybyTimer = 12;
@@ -1811,12 +1864,13 @@ function update(dt) {
   if (hunt) updateHunt(dt);
   /* safety net: if the finishing gate ever got lost, bring it back */
   if (game.mathGate && !hunt && game.collected >= GOAL && game.state === 'play') {
-    if (settings.numbers) startSeqGate(); else startCelebration();
+    startSeqGate();
   }
 
   /* the first question right after the start, the next ones after an answer */
   if (!game.asked) { game.asked = true; nextQuestion(); }
-  if (!hunt && !game.mathGate && !items.some((it) => it.pair && !it.pair.done)) {
+  if (run) updateRun(dt, v);
+  else if (!hunt && !game.mathGate && !items.some((it) => it.pair && !it.pair.done)) {
     if (game.pairT <= 0) spawnPair();
     game.pairT -= dt;
   }
@@ -3297,10 +3351,30 @@ function drawTrail() {
   ctx.globalAlpha = 1;
 }
 
+/* the trampoline: legs, a springy red-and-yellow mat */
+function drawRamp() {
+  if (!run || !run.ramp || run.x < -120) return;
+  const x = run.x, y = groundY, dip = run.used ? Math.max(0, 14 - (player.x - run.x) * 0.12) : 0;
+  ctx.strokeStyle = '#495057'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 44, y - 2); ctx.lineTo(x - 36, y - 26); ctx.moveTo(x + 44, y - 2); ctx.lineTo(x + 36, y - 26); ctx.stroke();
+  ctx.lineWidth = 13; ctx.strokeStyle = '#e63946';
+  ctx.beginPath(); ctx.moveTo(x - 54, y - 28); ctx.quadraticCurveTo(x, y - 28 + dip * 2, x + 54, y - 28); ctx.stroke();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#ffd000'; ctx.setLineDash([14, 14]);
+  ctx.beginPath(); ctx.moveTo(x - 48, y - 28); ctx.quadraticCurveTo(x, y - 28 + dip * 2, x + 48, y - 28); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
 function drawItems() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const it of items) {
     const fl = Math.sin(it.wob) * 6;
+    if (it.coin) {
+      ctx.save(); ctx.translate(it.x, it.y + fl * 0.5); ctx.rotate(Math.sin(it.wob) * 0.25);
+      star(0, 0, it.r); ctx.fillStyle = '#ffd000'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     if (!it.pair) {
       ctx.font = '38px system-ui';
       ctx.fillText(it.kind, it.x, it.y + fl);
@@ -3383,9 +3457,26 @@ function drawBalloons() {
 function askCard(q) {
   const f = Math.min(1, (worldW - 40) / 620), y0 = 70;
   if (q.count) return { f, y0, w: Math.min(10, q.count) * 46 * f + 40, h: Math.ceil(q.count / 10) * 48 * f + 20, bottom: y0 + Math.ceil(q.count / 10) * 48 * f + 20 };
-  const slot = q.slots && Math.max(...q.slots.map((x) => x.length)) > 1 ? 74 : 60;
-  const w = q.text ? q.text.length * 27 + 50 : q.slots.length * slot + (q.pic ? 84 : 24);
-  return { f, y0, slot, w: w * f, h: 78 * f, bottom: y0 + 78 * f };
+  const slot = q.slots && /\d\d/.test(q.slots.join(' ')) ? 74 : 60;
+  const h = q.dots && (q.easy || game.tries || (hunt && hunt.failRec)) ? 116 : 78;   // room for the dots to count
+  const w = q.text ? Math.max(q.text.length * 27, q.dots && h > 78 ? dotsWidth(q.dots) : 0) + 50 : q.slots.length * slot + (q.pic ? 84 : 24);
+  return { f, y0, slot, w: w * f, h: h * f, bottom: y0 + h * f };
+}
+/* The sum in dots: groups side by side; for a minus the taken ones are crossed out. */
+const dotsWidth = ({ part, sign }) => (sign === '+' ? part.reduce((a, b) => a + b, 0) * 26 + (part.length - 1) * 20 : part[0] * 26);
+function drawDots({ part, sign }, cy, f) {
+  const total = sign === '+' ? part.reduce((a, b) => a + b, 0) : part[0], left = part.reduce((a, b) => a - b);
+  let x = worldW / 2 - dotsWidth({ part, sign }) * f / 2 + 13 * f, group = 0, inGroup = 0;
+  for (let i = 0; i < total; i++) {
+    const gone = sign !== '+' && i >= left;
+    ctx.globalAlpha = gone ? 0.35 : 1;
+    ctx.fillStyle = ['#ff595e', '#1982c4', '#8ac926'][group];
+    ctx.beginPath(); ctx.arc(x, cy, 10 * f, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (gone) { ctx.strokeStyle = '#2b2d42'; ctx.lineWidth = 3.5 * f; ctx.beginPath(); ctx.moveTo(x - 9 * f, cy + 9 * f); ctx.lineTo(x + 9 * f, cy - 9 * f); ctx.stroke(); }
+    x += 26 * f;
+    if (sign === '+' && ++inGroup === part[group]) { inGroup = 0; group++; x += 20 * f; }
+  }
 }
 function drawAsk(q) {
   const { f, y0, w, h, slot } = askCard(q), x0 = worldW / 2 - w / 2, cy = y0 + h / 2;
@@ -3404,7 +3495,8 @@ function drawAsk(q) {
   }
   if (q.text) {
     ctx.font = '900 ' + Math.round(50 * f) + 'px system-ui';
-    ctx.fillText(q.text, worldW / 2, cy + 3 * f);
+    ctx.fillText(q.text, worldW / 2, y0 + 42 * f);
+    if (h > 100 * f) drawDots(q.dots, y0 + 92 * f, f);
     return;
   }
   let x = x0 + 12 * f;
@@ -3424,7 +3516,7 @@ function drawAsk(q) {
 function drawHuntCard() {
   if (hunt && hunt.mode === 'seq') drawSeqCards();
   else if (hunt) drawAsk(hunt.q);
-  else if (ask() && !game.mathGate && game.countT <= 0) drawAsk(ask());
+  else if (ask() && ask().kind !== 'bonus' && !game.mathGate && game.countT <= 0) drawAsk(ask());
 }
 
 /* The number track: five big cards front and centre. The blank one
@@ -3435,9 +3527,13 @@ function seqCards() {
 }
 function drawSeqCards() {
   const { f, cw, ch, gap, y0 } = seqCards();
-  const total = 5 * cw + 4 * gap;
+  const n = hunt.seq.length, total = n * cw + (n - 1) * gap;
   const x0 = worldW / 2 - total / 2;
-  for (let i = 0; i < 5; i++) {
+  if (hunt.q.pic) {                                    // the picture of the word, on the left
+    ctx.font = Math.round(64 * f) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2b2d42';
+    ctx.fillText(hunt.q.pic, x0 - 48 * f, y0 + ch / 2);
+  }
+  for (let i = 0; i < n; i++) {
     const x = x0 + i * (cw + gap);
     const isBlank = i === hunt.slot && hunt.doneT <= 0;
     const justFilled = i === hunt.slot && hunt.doneT > 0;
@@ -3878,6 +3974,7 @@ function frame(now) {
     drawObstacles();
     drawFlyby();
     drawTrail();
+    drawRamp();
     drawItems();
     drawBalloons();
     drawDog();
@@ -3920,7 +4017,7 @@ refreshSwitches();
 const progressEl = document.getElementById('progress');
 function renderProgress() {
   const stars = '⭐'.repeat(Learn.diff + 1);
-  let h = '<div class="pstats">Складність зараз: ' + stars + '<br>Гонка з двома помилками чи менше — і завдання стають складніші.</div>';
+  let h = '<div class="pstats">Складність зараз: ' + stars + '<br>Дві гонки поспіль майже без помилок — і завдання стають трохи складніші.</div>';
   for (const kind of Object.keys(SKILLS)) {
     const st = Learn.stat(kind);
     h += '<h3>' + SKILLS[kind][0] + ' ' + SKILLS[kind][1] + '</h3><div class="pstats">Відповідей: ' + st.n + (st.n ? ' · з першого разу: ' + Math.round(100 * st.ok / st.n) + '%' : '') + '</div>';

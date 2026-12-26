@@ -1,6 +1,6 @@
 /* Offline play. Bump CACHE with every release: the page is served from the
  * cache, so players only see a new version when this file changes. */
-const CACHE = 'rp-v8';
+const CACHE = 'rp-v9';
 /* Voice clips are kept as they are first played, across versions. A clip's
  * name is a hash of its phrase; if clips are ever re-recorded, rename this. */
 const AUDIO = 'rp-leda';

@@ -31,17 +31,23 @@ drones, and his two huskies. No install, no build, no dependencies — a single
 
 ### The quest
 
-- Every race is a quest of ten questions, shown on a card under the stars:
-  spell two words, continue rows of numbers up to 50 (steps of 1, 2, 3, 5…,
-  forwards and backwards), find the missing letter, or solve sums up to 20.
+- A race is ten stars: two sets of four questions and, after each set, a
+  trampoline that throws the vehicle through an arc of stars. Five kinds of
+  races take turns: spell a word, read a word and find its picture, sums, what
+  goes with what (🐰 and 🥕), what comes next in a row of pictures or numbers.
+- Words have three or four letters and start with МАМА, ТАТО, БАБА, РОМЧИК;
+  a few five-letter ones come only at the hardest level.
+- Sums stay within ten: two numbers first, three from the middle on. Dots
+  under the sum can be counted at the easy levels and after a mistake.
+- Numbers are at most three sets out of ten and rarely go past ten.
 - For each question two bubbles come, one low and one high. Drive under or
   jump up to the right one. A wrong one just bursts and the question returns;
   after two misses the right one turns gold.
-- After five stars three big balloons ask something else (count a crowd, a
-  sum, a letter). Tapping the right one gives a turbo boost.
-- After ten stars a row of five numbers with a gap leads to the party.
-- A race with at most two mistakes makes the next one harder, six or more
-  make it easier. Numbers above ten have no recording, so they are only shown.
+- After five stars three big balloons ask something else. Tapping the right
+  one gives a turbo boost.
+- After ten stars a word or a row of numbers with a gap leads to the party.
+- Two races in a row with at most one mistake each make the next one a little
+  harder, five mistakes make it easier.
 - The previous version, for younger players, lives in `v1/` with its own
   progress (`romchyk-…` keys; this one uses `romchyk2-…`).
 
