@@ -15,6 +15,7 @@ function question(q, where) {
   if (q.word) {
     check(where + ': коротке слово ' + q.word[0], q.word[0].length <= 4 || q.word[0] === 'РОМЧИК' || Quest.LONG.includes(q.word));
     if (q.kind === 'letter') check(where + ': слово', q.word[0][q.now] === q.v && q.wrong.every((c) => !q.word[0].includes(c)));
+    if (q.kind === 'letter') check(where + ': І та И не поруч', !(q.word[0].includes('І') && q.wrong.includes('И')) && !(q.word[0].includes('И') && q.wrong.includes('І')));
     if (q.kind === 'read') check(where + ': картинка до слова', q.word[1] === q.v);
   }
   if (q.done) {

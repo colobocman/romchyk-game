@@ -43,7 +43,9 @@
     return list.filter((x) => x >= 1 && x <= top).slice(0, count).map(String);
   }
   const POPULAR = 'ОАМТНРСІКЛПЕВИДУ'.split('');
-  const others = (word, count, rng) => shuffled(POPULAR.filter((c) => !word.includes(c)), rng).slice(0, count);
+  /* І and И never stand side by side: КІТ and КИТ are both real words */
+  const TWIN = { 'І': 'И', 'И': 'І' };
+  const others = (word, count, rng) => shuffled(POPULAR.filter((c) => !word.includes(c) && !(TWIN[c] && word.includes(TWIN[c]))), rng).slice(0, count);
 
   /* No question comes twice in a race: sums, rows of numbers and riddles asked so far. */
   const asked = new Set();
