@@ -1187,8 +1187,8 @@ const Learn = {
     return st && Number.isFinite(st.n) && Number.isFinite(st.ok) ? st : (this.data[kind] = { n: 0, ok: 0 });
   },
   record(q, ok) {
-    /* the parents' journal knows letters, numbers and sums; a word read counts as its first letter */
-    try { if (window.Stats && q.kind !== 'logic') Stats.answer(q.kind === 'read' ? 'letter' : q.kind, q.done || (q.kind === 'read' ? q.word[0][0] : q.v), ok); }
+    /* the parents' journal knows letters, numbers and sums; a word read counts as a word */
+    try { if (window.Stats && q.kind !== 'logic') Stats.answer(q.kind === 'read' ? 'word' : q.kind, q.done || (q.kind === 'read' ? q.word[0] : q.v), ok); }
     catch (e) { /* damaged journal: the game goes on without it */ }
     const st = this.stat(q.kind);
     st.n++;
@@ -1358,6 +1358,7 @@ function solveSeqGate() {
   hunt.doneT = hunt.doneMax = 2.4;
   hunt.balloons.length = 0;
   const w = hunt.q.word, key = w && Quest.wordKey(w);
+  if (w && window.Stats) Stats.word(w[0]);
   Voice.say([...voiced(hunt.q.v), ...(w ? (key ? [key] : []) : ['Усі цифри на місці!'])], { force: true });
   game.idleT = 0;
 }
@@ -1569,7 +1570,7 @@ function answerPair(it) {
   floats.push({ x: it.x, y: it.y - 16, text: it.text, age: 1.1, maxAge: 1.1 });
   if (!game.tries) { Learn.record(q, true); game.turboT = Math.max(game.turboT, 0.7); }
   const say = voiced(q.v);
-  if (q.end && q.word) say.push(...wordClip(q.word));
+  if (q.end && q.word) { say.push(...wordClip(q.word)); if (window.Stats && q.kind === 'letter') Stats.word(q.word[0]); }
   /* three right in a row → rainbow trail + praise */
   if (++game.comboCount >= 3) {
     game.comboCount = 0;
