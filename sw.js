@@ -12,8 +12,8 @@ const FILES = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      /* past the HTTP cache, or old files could end up in the new version */
-      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      /* ask the server about every file: nothing stale gets in, nothing unchanged is downloaded twice */
+      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'no-cache' }))))
       .then(() => self.skipWaiting())
   );
 });
