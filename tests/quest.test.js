@@ -31,7 +31,10 @@ for (let diff = 0; diff <= Quest.TOP; diff++) for (let level = 0; level < 160; l
   const w = 'складність ' + diff + ' рівень ' + level, words = level % 9, z = Quest.create(level, diff, { words });
   check(w + ': десять зірок, дві з них батут', z.list.length === 10 && z.list[4].kind === 'bonus' && z.list[9].kind === 'bonus' && z.list.filter((q) => q.kind === 'bonus').length === 2);
   z.list.forEach((q) => { question(q, w); all++; if (/^\d+$/.test(q.v) && +q.v > 10) big++; });
-  const spell = z.list.filter((q) => q.kind === 'letter');
+  const spell = z.list.filter((q) => q.kind === 'letter' && q.slots.length > 1);
+  z.list.filter((q) => q.row).forEach((q) => check(w + ': мішанина', q.row.filter((x) => x === q.pic).length === +q.v && q.row.length === q.count && q.count <= 10));
+  z.list.filter((q) => /[<>]/.test(q.text || '')).forEach((q) => { const m = +q.text.slice(4), up = q.text[2] === '>'; check(w + ': більше-менше ' + q.text + q.v + '/' + q.wrong, (up ? +q.v > m : +q.v < m) && q.wrong.every((x) => (up ? +x <= m : +x >= m))); });
+  z.list.filter((q) => q.group).forEach((q) => check(w + ': сюди підходить', q.group.includes(q.v) && !q.wrong.some((x) => q.group.includes(x)) && !q.slots.includes(q.v)));
   if (z.sets.includes('word')) check(w + ': слово складено', spell[spell.length - 1].end && spell.map((q) => q.v).join('') === spell[0].word[0].slice(-spell.length) && (words > 3 || spell[0].word === Quest.FIRST[words]));
   z.list.filter((q) => q.period).forEach((q) => { const row = q.slots.slice(0, q.now); check(w + ': візерунок', row[q.now - q.period] === q.v); });
   z.list.filter((q) => q.step).forEach((q) => check(w + ': ряд', q.v - q.slots[q.now - 1] === q.step));
@@ -60,7 +63,7 @@ for (let diff = 0; diff <= Quest.TOP; diff++) for (let level = 0; level < 160; l
   check('слово не повертається раніше, ніж через вісім: ' + soon, !soon);
 }
 check('числа понад десять рідкісні: ' + big + ' із ' + all, big > 0 && big < all * 0.02);
-check('чисел менше третини', Quest.RACES.flat().filter((k) => k === 'sums' || k === 'steps').length <= 3);
+check('чисел менше третини', [Quest.RACES, Quest.LATER].every((r) => r.flat().filter((k) => ['sums', 'steps', 'mix', 'more'].includes(k)).length < r.length * 2 / 3));
 for (let l = 0; l < 10; l++) {
   check('вимкнено цифри', [...Quest.create(l, 3, { numbers: false }).list, Quest.quiz(l, 2, { numbers: false }), Quest.gate(l, 2, { numbers: false })].every((q) => q.kind !== 'math' && q.kind !== 'number'));
   check('вимкнено літери', [...Quest.create(l, 3, { letters: false }).list, Quest.quiz(l, 2, { letters: false }), Quest.gate(l, 2, { letters: false })].every((q) => q.kind !== 'letter' && q.kind !== 'read'));

@@ -151,6 +151,48 @@
     }));
   }
 
+  /* ---- for later races: other ways to think, not bigger numbers ---- */
+  /* who says so */
+  const VOICES = [['🐮', 'МУ-У', 'Хто сказав му-у?', 'Корівка каже: му-у!'], ['🐑', 'БЕ-Е', 'Хто сказав бе-е?', 'Овечка каже: бе-е!'], ['🐔', 'КО-КО', 'Хто сказав ко-ко-ко?', 'Курочка каже: ко-ко-ко!'],
+    ['🐷', 'ХРЮ-ХРЮ', 'Хто сказав хрю-хрю?', 'Поросятко каже: хрю-хрю!'], ['🐐', 'МЕ-Е', 'Хто сказав ме-е?', 'Козеня каже: ме-е!'], ['🐰', 'СТРИБ', 'Хто сказав стриб-стриб?', 'Зайчик стрибає: стриб-стриб!']];
+  Quest.sound = function (diff, rng) {
+    const p = one(VOICES, rng), like = { '🐐': '🐑', '🐑': '🐐' }[p[0]]; // too much alike
+    const rest = shuffled(VOICES.map((x) => x[0]).concat('🐱', '🐶').filter((x) => x !== p[0] && x !== like), rng);
+    return { kind: 'logic', v: p[0], wrong: rest.slice(0, 2), say: [p[2]], after: [p[3]], text: '👂 ' + p[1], end: true };
+  };
+  /* three of a kind: which one belongs with them */
+  const GROUPS = ['🐱🐶🐰🐻🦊🐮🐷', '🍎🍌🍇🍐🍓🍒', '🚗🚌🚒🚜🚕🚓', '👕👖🧦👗🧢🧤', '🌷🌻🌹🌼🌺', '⚽🏀🏐🎾'].map((s) => Array.from(s));
+  Quest.fits = function (diff, rng) {
+    const g = one(GROUPS, rng), mine = shuffled(g, rng), other = shuffled(GROUPS.filter((x) => x !== g), rng);
+    return { kind: 'logic', v: mine[3], wrong: [one(other[0], rng), one(other[1], rng)], say: ['Що сюди підходить?'], slots: [mine[0], mine[1], mine[2], ''], now: 3, group: g, end: true };
+  };
+  /* whose shadow is on the card */
+  const SHADES = ['🐘', '🦒', '🐇', '🐓', '🐢', '🦆', '🐈', '🐬', '🚜', '🚲', '🌵', '🔑', '🍌', '🍐', '🍄', '🚀'];
+  Quest.shadow = function (diff, rng) {
+    const [v, a, b] = shuffled(SHADES, rng);
+    return { kind: 'logic', v, wrong: [a, b], say: ['Знайди пару!'], shade: v, slots: [''], now: 0, end: true };
+  };
+  /* only the picture is there: which letter does its name begin with */
+  Quest.first = function (diff, rng) {
+    const w = met(one(unseen(pool(Math.min(diff, 4)).concat(Quest.FIRST).filter((x) => Quest.wordKey(x)), 'seen'), rng), 'seen');
+    return { kind: 'letter', v: w[0][0], wrong: others(w[0], 2, rng), say: [...sayWord(w), 'Яка перша літера?'], after: sayWord(w), word: w, pic: w[1], slots: [''], now: 0, end: false };
+  };
+  /* a mixed crowd: count only the ones shown below it */
+  const CROWD = ['🍎', '⚽', '🎈', '🚗', '🐟', '🌻', '🐞', '🍌'];
+  Quest.mix = function (diff, rng) {
+    const [pic, a, b] = shuffled(CROWD, rng), n = int(2, 6, rng), more = int(2, Math.min(4, 10 - n), rng);
+    const row = shuffled(Array.from({ length: n + more }, (_, i) => (i < n ? pic : i % 2 && diff > 2 ? b : a)), rng);
+    return { kind: 'number', v: String(n), wrong: near(n, 2, rng), say: ['Порахуй і знайди цифру!'], count: row.length, row, pic, slots: [], end: true };
+  };
+  /* more or less than this one */
+  Quest.more = function (diff, rng) {
+    const up = rng() < 0.5, m = up ? int(3, 8, rng) : int(4, 9, rng);
+    const right = up ? int(m + 1, 10, rng) : int(1, m - 1, rng), rest = shuffled(Array.from({ length: 10 }, (_, i) => i + 1).filter((x) => (up ? x < m : x > m)), rng);
+    const wrong = rest.concat(m).slice(0, 2);
+    return { kind: 'number', v: String(right), wrong: wrong.map(String), say: [up ? 'Більше!' : 'Менше!'], text: '? ' + (up ? '>' : '<') + ' ' + m, end: true };
+  };
+  const four = (make, id) => (diff, rng) => [0, 1, 2, 3].map(() => fresh(() => make(diff, rng), id));
+
   const riddle = (diff, rng) => fresh(() => Quest.match(diff, rng), (q) => q.pic);
 
   /* four questions of one kind */
@@ -165,17 +207,27 @@
     pattern(diff, rng) { const a = Quest.pattern(diff, rng); return a.concat(Quest.pattern(diff, rng, a[0].set)); },
     steps(diff, rng) { return rowOf(diff, rng, false).concat(rowOf(diff, rng, diff > 3 && rng() < 0.4)); },
     sums(diff, rng) { return [0, 1, 2, 3].map(() => fresh(() => Quest.sum(diff, rng), (q) => q.text)); },
+    sound: four(Quest.sound, (q) => q.text),
+    fits: four(Quest.fits, (q) => q.v),
+    shadow: four(Quest.shadow, (q) => q.shade),
+    first: (diff, rng) => [0, 1, 2, 3].map(() => Quest.first(diff, rng)),
+    mix: four(Quest.mix, (q) => q.pic),
+    more: four(Quest.more, (q) => q.text),
   };
-  const NUMBERS = ['steps', 'sums'], LETTERS = ['word', 'read'];
+  const NUMBERS = ['steps', 'sums', 'mix', 'more'], LETTERS = ['word', 'read', 'first'];
   /* Numbers take three sets out of ten. Five races, fourteen vehicles: they never fall in step. */
   Quest.RACES = [['word', 'match'], ['sums', 'pattern'], ['word', 'read'], ['steps', 'match'], ['read', 'sums']];
+
+  /* From the eleventh race on there is more to meet: eleven races, still out of step with the vehicles. */
+  Quest.LATER = [['word', 'fits'], ['sums', 'shadow'], ['read', 'sound'], ['first', 'mix'], ['word', 'pattern'], ['steps', 'fits'], ['read', 'match'], ['sums', 'sound'], ['word', 'shadow'], ['more', 'first'], ['read', 'pattern']];
+  Quest.sets = (level) => (level < 10 ? Quest.RACES[level % 5] : Quest.LATER[(level - 10) % 11]);
 
   /* opts: numbers and letters switched off (false), words — how many words were spelled so far */
   Quest.create = function (level, diff, opts, rng) {
     rng = rng || Math.random;
     asked.clear();
-    const spare = ['match', 'pattern'];
-    const sets = Quest.RACES[level % Quest.RACES.length].map((k, i) => ((opts.numbers === false && NUMBERS.includes(k)) || (opts.letters === false && LETTERS.includes(k)) ? spare[(i + level) % 2] : k));
+    const spare = level < 10 ? ['match', 'pattern'] : ['match', 'pattern', 'fits', 'shadow'];
+    const sets = Quest.sets(level).map((k, i) => ((opts.numbers === false && NUMBERS.includes(k)) || (opts.letters === false && LETTERS.includes(k)) ? spare[(i + level) % spare.length] : k));
     const list = [];
     sets.forEach((k) => list.push(...SETS[k](diff, rng, opts), { kind: 'bonus', v: '⭐', wrong: [], say: ['Стрибай на батуті!'] }));
     return { sets, list, words: sets.filter((k) => k === 'word').length };
