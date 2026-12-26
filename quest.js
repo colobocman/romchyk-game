@@ -189,7 +189,7 @@
     const up = rng() < 0.5, m = up ? int(3, 8, rng) : int(4, 9, rng);
     const right = up ? int(m + 1, 10, rng) : int(1, m - 1, rng), rest = shuffled(Array.from({ length: 10 }, (_, i) => i + 1).filter((x) => (up ? x < m : x > m)), rng);
     const wrong = rest.concat(m).slice(0, 2);
-    return { kind: 'number', v: String(right), wrong: wrong.map(String), say: [up ? 'Більше!' : 'Менше!'], text: '? ' + (up ? '>' : '<') + ' ' + m, end: true };
+    return { kind: 'number', v: String(right), wrong: wrong.map(String), say: [up ? 'Більше!' : 'Менше!', m + '!'], than: m, up, text: '? ' + (up ? '>' : '<') + ' ' + m, end: true };
   };
   const four = (make, id) => (diff, rng) => [0, 1, 2, 3].map(() => fresh(() => make(diff, rng), id));
 

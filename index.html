@@ -3545,9 +3545,13 @@ const cardTop = (y, bubbles) => Math.max(y + safeTop, groundY - (bubbles ? 500 :
 function askCard(q) {
   const f = Math.min(1, (worldW - 40) / 620), y0 = cardTop(70, !hunt);
   if (q.count) {
-    const h = Math.ceil(q.count / 10) * 48 * f + 20 + (q.row ? 62 * f : 0);
-    return { f, y0, w: Math.min(10, q.count) * 46 * f + 40, h, bottom: y0 + h };
+    /* a mixed crowd on a narrow screen: two rows of bigger pictures */
+    const big = q.row && worldW < worldH, z = big ? f * 1.55 : f, per = big ? 5 : 10;
+    const h = Math.ceil(q.count / per) * 48 * z + 20 + (q.row ? 62 * z : 0);
+    const top = big ? Math.max(70 + safeTop, y0 - 60) : y0;
+    return { f, y0: top, z, per, w: Math.min(per, q.count) * 46 * z + 40, h, bottom: top + h };
   }
+  if (q.than) { const z = worldW < worldH ? f * 1.35 : f; return { f: z, y0, w: 330 * z, h: 124 * z, bottom: y0 + 124 * z }; }
   if (q.shade) return { f, y0, w: 150 * f, h: 122 * f, bottom: y0 + 122 * f };
   const slot = q.slots && /\d\d/.test(q.slots.join(' ')) ? 74 : 60;
   const h = q.dots && (q.easy || game.tries || (hunt && hunt.failRec)) ? 116 : 78;   // room for the dots to count
@@ -3580,26 +3584,41 @@ function shadeOf(pic) {
   g.globalCompositeOperation = 'source-in'; g.fillStyle = '#26315f'; g.fillRect(0, 0, 260, 260);
   return (shades[pic] = c);
 }
+/* More or less, clear without the sign: the number with its dots on the right,
+ * an arrow up or down by the blank one on the left. */
+function drawThan(q, x0, y0, f) {
+  const font = (s) => { ctx.font = '900 ' + Math.round(s * f) + 'px system-ui'; }, lx = x0 + 96 * f, rx = x0 + 254 * f, bob = Math.sin(game.time * 5) * 4 * f, d = q.up ? -1 : 1;
+  ctx.fillStyle = '#ffe8b8'; rr(lx - 2 * f, y0 + 26 * f, 62 * f, 72 * f, 14 * f); ctx.fill();
+  ctx.fillStyle = '#ff9500'; font(50); ctx.fillText('?', lx + 29 * f, y0 + 65 * f);
+  ctx.save(); ctx.translate(lx - 44 * f, y0 + 62 * f + bob * d); ctx.scale(f, f * -d);
+  ctx.beginPath(); ctx.moveTo(0, -38); ctx.lineTo(28, -2); ctx.lineTo(11, -2); ctx.lineTo(11, 36); ctx.lineTo(-11, 36); ctx.lineTo(-11, -2); ctx.lineTo(-28, -2); ctx.closePath();
+  ctx.fillStyle = q.up ? '#43a047' : '#1e88e5'; ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#adb5bd'; font(38); ctx.fillText(q.up ? '>' : '<', x0 + 182 * f, y0 + 65 * f);
+  ctx.fillStyle = '#2b2d42'; font(52); ctx.fillText(String(q.than), rx, y0 + 40 * f);
+  ctx.fillStyle = '#ff595e';
+  for (let i = 0; i < q.than; i++) { ctx.beginPath(); ctx.arc(rx + (i % 5 - (Math.min(5, q.than) - 1) / 2) * 21 * f, y0 + (80 + Math.floor(i / 5) * 21) * f, 8 * f, 0, Math.PI * 2); ctx.fill(); }
+}
 function drawAsk(q) {
-  const { f, y0, w, h, slot } = askCard(q), x0 = worldW / 2 - w / 2, cy = y0 + h / 2;
+  const { f, y0, w, h, slot, z, per } = askCard(q), x0 = worldW / 2 - w / 2, cy = y0 + h / 2;
   rr(x0, y0, w, h, 20 * f);
   ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
   ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 5 * f; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#2b2d42';
   if (q.count) {
-    ctx.font = Math.round(36 * f) + 'px system-ui';
+    ctx.font = Math.round(36 * z) + 'px system-ui';
     for (let i = 0; i < q.count; i++) {
-      const c = i % 10;                                // fives stand a little apart
-      ctx.fillText(q.row ? q.row[i] : q.pic, x0 + (14 + 23 + c * 46 + (c > 4 ? 12 : 0)) * f, y0 + (34 + Math.floor(i / 10) * 48) * f);
+      const c = i % per;                               // fives stand a little apart
+      ctx.fillText(q.row ? q.row[i] : q.pic, x0 + 14 * f + (23 + c * 46 + (c > 4 ? 12 : 0)) * z, y0 + 10 * f + (24 + Math.floor(i / per) * 48) * z);
     }
     if (q.row) {                                       // count only these
-      const y = y0 + h - 36 * f;
-      ctx.font = Math.round(48 * f) + 'px system-ui'; ctx.fillText(q.pic, worldW / 2 - 44 * f, y);
-      ctx.fillStyle = '#ff9500'; ctx.font = '900 ' + Math.round(46 * f) + 'px system-ui'; ctx.fillText('= ?', worldW / 2 + 26 * f, y);
+      const y = y0 + h - 36 * z;
+      ctx.font = Math.round(48 * z) + 'px system-ui'; ctx.fillText(q.pic, worldW / 2 - 44 * z, y);
+      ctx.fillStyle = '#ff9500'; ctx.font = '900 ' + Math.round(46 * z) + 'px system-ui'; ctx.fillText('= ?', worldW / 2 + 26 * z, y);
     }
     return;
   }
+  if (q.than) { drawThan(q, x0, y0, f); return; }
   if (q.shade) { const s = 112 * f; ctx.drawImage(shadeOf(q.shade), worldW / 2 - s / 2, cy - s / 2, s, s); return; }
   if (q.text) {
     ctx.font = '900 ' + Math.round(50 * f) + 'px system-ui';
