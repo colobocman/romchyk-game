@@ -384,12 +384,12 @@ const Party = {
   list: [], kind: 0, next: 0,
   start() { this.list = []; this.kind = (level + 3) % 4; this.next = 0.6; },
   update(dt) {
-    if (!this.kind) return;
+    if (!this.kind || game.celebCount < 10) return;        // the stars are counted first
     this.next -= dt;
-    if (this.next <= 0 && this.list.length < 16) {
-      this.next = 0.32;
+    if (this.next <= 0 && this.list.length < 10) {
+      this.next = 0.45;
       const n = game.time * 10 | 0, up = this.kind !== 2;
-      this.list.push({ x: worldW * (0.06 + Math.random() * 0.88), y: up ? worldH + 50 : -50, v: up ? -(95 + Math.random() * 60) : 95 + Math.random() * 70, w: Math.random() * 6, c: BALLOON_COLORS[n % BALLOON_COLORS.length],
+      this.list.push({ x: Math.random() < 0.5 ? 40 + Math.random() * worldW * 0.1 : worldW - 40 - Math.random() * worldW * 0.1, y: up ? worldH + 50 : -50, v: up ? -(95 + Math.random() * 60) : 95 + Math.random() * 70, w: Math.random() * 6, c: BALLOON_COLORS[n % BALLOON_COLORS.length],
         pic: (this.kind === 2 ? '🍬🍭🍩🍪🧁🍓' : '🐰🐻🐱🐶🦊🐼').match(/./gu)[n % 6] });
     }
     for (const o of this.list) { o.y += o.v * dt; o.w += dt; o.x += Math.sin(o.w * 2) * 18 * dt; }
