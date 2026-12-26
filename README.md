@@ -39,6 +39,8 @@ drones, and his two huskies. No install, no build, no dependencies — a single
   a few five-letter ones come only at the hardest level.
 - Sums stay within ten: two numbers first, three from the middle on. Dots
   under the sum can be counted at the easy levels and after a mistake.
+- A friendly rival rides on the far side of the road: ahead at the start, passed
+  with right answers, always second at the finish.
 - Numbers are at most three sets out of ten and rarely go past ten.
 - For each question two bubbles come, one low and one high. Drive under or
   jump up to the right one. A wrong one just bursts and the question returns;
